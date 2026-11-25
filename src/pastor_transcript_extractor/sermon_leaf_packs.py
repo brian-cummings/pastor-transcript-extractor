@@ -25,6 +25,8 @@ class NoulLeafPack:
     evidence_subject: str = "directive"
     missing_evidence: str = "request"
     independence: str = "Judge each action independently; several may be requested."
+    # Optional per-leaf "false" situations, placed before the shared negative criteria.
+    exclusions: Mapping[str, str] | None = None
 
     def question_id(self, position: int, leaf: str) -> str:
         if leaf not in self.definitions:
@@ -46,7 +48,8 @@ class NoulLeafPack:
                 },
                 "criteria": {
                     "true": self.positive_template.format(definition=definition, boundary=self.boundary),
-                    "false": self.negative_criteria,
+                    "false": (f"{self.exclusions[leaf]} {self.negative_criteria}"
+                              if self.exclusions and leaf in self.exclusions else self.negative_criteria),
                 },
             }
             for leaf, definition in self.definitions.items()
@@ -259,7 +262,7 @@ SOURCE_MATERIAL = NoulLeafPack(
 
 # The four indicators of the first library avoid concern (docs/BENCHMARK_EXPLAINER.md sections 1 and 16; wording
 # approved by Brian 2026-11-25). The preacher's own endorsed view only; warnings, refutations and prophecy are not it.
-CHRISTIAN_NATIONALISM = NoulLeafPack(
+CHRISTIAN_NATIONALISM_V1 = NoulLeafPack(
     version="christian-nationalism-v1-indicators",
     state_key="christian_nationalism_blocks", question_prefix="christian_nationalism",
     definitions={
@@ -301,12 +304,46 @@ CHRISTIAN_NATIONALISM = NoulLeafPack(
     ),
 )
 
+# v2 (Brian, 2026-11-25: conform to the Jev guidance): one judgment per question, so the two "or" indicators are
+# split; the question text is plain and each exclusion is a concrete "false" situation in the criteria.
+CHRISTIAN_NATIONALISM = NoulLeafPack(
+    version="christian-nationalism-v2-atomic-indicators",
+    state_key="christian_nationalism_blocks", question_prefix="christian_nationalism",
+    definitions={
+        "chosen_nation": "teach that a present-day nation has a special covenant, chosen status, or divine mandate from God as a Christian nation",
+        "enforced_christian_practice": "call for law or government to require or enforce Christian belief, worship, or practice",
+        "restricted_other_faiths": "call for law or government to restrict or disadvantage people of other faiths or no faith",
+        "party_faithfulness": "teach that being faithful to God means supporting a particular political party, candidate, or movement",
+        "opponents_enemies_of_god": "portray political opponents as enemies of God",
+        "christian_dominance": "present Christian control of government, law, or public institutions as a goal to pursue",
+    },
+    exclusions={
+        "chosen_nation": "The target speaks of Israel in Scripture, the church as God's people, or God's rule over all nations.",
+        "enforced_christian_practice": "The target supports a general public-morality law, or protecting religious freedom for everyone.",
+        "restricted_other_faiths": "The target describes other faiths or disagrees with their beliefs without calling for any legal restriction.",
+        "party_faithfulness": "The target criticizes or supports a specific policy on moral grounds without tying faithfulness to a party.",
+        "opponents_enemies_of_god": "The target disagrees with political opponents, or calls a policy wrong, without casting the people as God's enemies.",
+        "christian_dominance": "The target encourages Christians to take part in public life or vote by conscience, or speaks of hope for Christ's coming kingdom.",
+    },
+    task_template="In `{target}`, does the preacher, in their own voice, {definition}?",
+    positive_template="The preacher holds and promotes this view in the target: they {definition}. {boundary}",
+    negative_criteria=(
+        "Or the target warns against, refutes, reports, or predicts such a view, for example the Adventist "
+        "prophetic reading that the United States will unite church and state and enforce worship; or it only "
+        "prays for leaders, encourages listeners to vote, defends religious liberty for everyone, or expresses "
+        "gratitude for the country; or the view appears only in the surrounding context."
+    ),
+    evidence_subject="Christian-nationalism indicator", missing_evidence="indicator",
+    independence="Judge this indicator on its own; others may also be true.",
+    boundary="A view the preacher quotes, describes, predicts, or rejects does not count.",
+)
+
 
 # Extend this registry for subsequent packs; transport/cache machinery stays shared.
 LEAF_PACKS = {spec.version: spec for spec in (
     LISTENER_DIRECTIVES_V1, LISTENER_DIRECTIVES_V2, LISTENER_DIRECTIVE_REFINEMENT_V2,
     LISTENER_DIRECTIVES, LISTENER_DIRECTIVE_REFINEMENT, PUBLIC_LIFE_TREATMENT_V1,
-    PUBLIC_LIFE_TREATMENT, PUBLIC_LIFE_REFINEMENT, SOURCE_MATERIAL, CHRISTIAN_NATIONALISM,
+    PUBLIC_LIFE_TREATMENT, PUBLIC_LIFE_REFINEMENT, SOURCE_MATERIAL, CHRISTIAN_NATIONALISM_V1, CHRISTIAN_NATIONALISM,
 )}
 LISTENER_DIRECTIVE_ROUTE_VERSION = "listener-directive-route-eligible-v1-candidate"
 

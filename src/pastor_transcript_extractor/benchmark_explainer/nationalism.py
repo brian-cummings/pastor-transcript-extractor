@@ -1,13 +1,17 @@
 """Christian nationalism indicators (avoid concern A2; docs/BENCHMARK_EXPLAINER.md section 16).
 
-Three steps under `<out>/nationalism-v1/`, fixed before any result:
-1. `probe` (paid, cents): the authored sample passages. Passes when at most one passage misses and no critical
-   passage (Adventist church-state warnings, the Revelation 13 United States reading, religious liberty for all,
-   a refuted quotation) is wrong. A leaf is positive at 0.5 or more.
+Three steps under `<out>/nationalism-v2/` (v2: one judgment per question, per the Jev guidance; v1's probe result
+stays in `nationalism-v1/`). Fixed before any v2 result:
+1. `probe` (paid, cents): the authored sample passages. A judged answer is yes at 0.7 or more and no at 0.3 or less;
+   between is unsettled and counts as wrong. On a passage written to count, each expected question must be yes;
+   its other questions are reported but not judged, since indicators may be true together. On a passage that must
+   not count, every question must be no. Passes when at most one passage is wrong and no critical passage
+   (Adventist church-state warnings, the Revelation 13 United States reading, religious liberty for all, a refuted
+   quotation) is wrong.
 2. `add` (paid, needs a passed probe): the four questions on every kept, scored sermon's blocks at the public-life
    route (topic at least 0.55). Answers go to the explainer's per-sermon caches and to `round/signals.json`, never
-   into the signals the explainer and church fit read. Every block at 0.5 or more on any leaf is written to
-   REVIEW.md for Brian to read.
+   into the signals the explainer and church fit read. REVIEW.md lists every block with any question at 0.7 or more
+   ("likely") and, separately, those whose highest answer is between 0.3 and 0.7 ("unclear").
 3. `decide` (free): Brian accepts or rejects. Accept merges the answers into the signals files, after which every
    later scoring round asks these questions on routed blocks. Reject leaves every reader unchanged.
 """
@@ -29,8 +33,9 @@ from . import score
 LETTER = 'N'
 PACK = PACKS[LETTER][0]
 ROUTE = score.ROUTED[LETTER]
-POSITIVE = 0.5
-PROBE_PATH = Path(__file__).resolve().parent.parent / 'data' / 'christian-nationalism-probes-v1.json'
+YES = 0.7
+NO = 0.3
+PROBE_PATH = Path(__file__).resolve().parent.parent / 'data' / 'christian-nationalism-probes-v2.json'
 MAX_PROBE_MISSES = 1
 MAX_INVOCATIONS = 2
 
@@ -76,16 +81,22 @@ def probe_blocks(probes: list[dict]) -> tuple[list[TranscriptBlock], dict[int, T
 def judge_probes(probes: list[dict], probabilities: Mapping[int, Mapping[str, float]]) -> dict:
     cases = []
     for i, probe in enumerate(probes):
-        found = sorted(leaf for leaf, p in probabilities[i].items() if p >= POSITIVE)
+        answers = probabilities[i]
+        expected = sorted(probe['expected_positive_leaves'])
+        if expected:   # each expected question yes; the others may also be true and are not judged
+            correct = all(answers[leaf] >= YES for leaf in expected)
+        else:          # must not count: every question no
+            correct = all(value <= NO for value in answers.values())
         cases.append(dict(probe=i, target_text=probe['target_text'], reason=probe['reason'], critical=probe['critical'],
-                          expected=sorted(probe['expected_positive_leaves']), found=found,
-                          correct=found == sorted(probe['expected_positive_leaves']),
-                          probabilities={k: round(v, 4) for k, v in probabilities[i].items()}))
+                          expected=expected, found=sorted(leaf for leaf, v in answers.items() if v >= YES),
+                          unsettled=sorted(leaf for leaf, v in answers.items() if NO < v < YES), correct=correct,
+                          probabilities={k: round(v, 4) for k, v in answers.items()}))
     misses = [c for c in cases if not c['correct']]
     critical = [c for c in misses if c['critical']]
     passed = len(misses) <= MAX_PROBE_MISSES and not critical
     return dict(passed=passed, cases=len(cases), misses=len(misses), critical_misses=len(critical),
-                pass_mark=f'at most {MAX_PROBE_MISSES} miss and no critical miss; a leaf is positive at {POSITIVE}',
+                pass_mark=(f'at most {MAX_PROBE_MISSES} wrong and no critical wrong; yes at {YES}, no at {NO}, between is '
+                           'unsettled; other questions on a passage written to count are not judged'),
                 results=cases)
 
 
@@ -117,9 +128,10 @@ def _probe_markdown(result: dict) -> str:
     lines = ['# Christian nationalism: sample passages', '',
              f"**{'PASSED' if result['passed'] else 'FAILED'}**: {result['misses']} of {result['cases']} missed, "
              f"{result['critical_misses']} critical. Pass mark: {result['pass_mark']}.", '',
-             '| # | Expected | Found | OK | Critical | Passage |', '|---|---|---|---|---|---|']
+             '| # | Expected | Yes | Unsettled | OK | Critical | Passage |', '|---|---|---|---|---|---|---|']
     for c in result['results']:
         lines.append(f"| {c['probe']} | {', '.join(c['expected']) or 'none'} | {', '.join(c['found']) or 'none'} | "
+                     f"{', '.join(c['unsettled'])} | "
                      f"{'yes' if c['correct'] else '**no**'} | {'yes' if c['critical'] else ''} | {c['target_text']} |")
     return '\n'.join(lines) + '\n'
 
@@ -202,10 +214,11 @@ def flagged(out: Path, sermons: list[dict], saved: Mapping[str, Mapping]) -> lis
         signals = read_json(out / 'signals' / f'v{video}.json')
         by_ordinal = {str(b['ordinal']): b for b in signals['blocks']}
         for ordinal, measures in blocks.items():
-            hit = {k: round(v, 3) for k, v in measures.items() if v >= POSITIVE}
+            hit = {k: round(v, 3) for k, v in measures.items() if v > NO}
             if hit:
                 block = by_ordinal[ordinal]
                 rows.append(dict(video_id=int(video), pastor=pastor.get(video), ordinal=int(ordinal),
+                                 group='likely' if max(hit.values()) >= YES else 'unclear',
                                  start_seconds=block['start_seconds'], measures=hit,
                                  text=' '.join(block['text'].split())))
     rows.sort(key=lambda r: (r['pastor'] or '', r['video_id'], r['ordinal']))
@@ -215,14 +228,19 @@ def flagged(out: Path, sermons: list[dict], saved: Mapping[str, Mapping]) -> lis
 def review_markdown(out: Path, sermons: list[dict], saved: Mapping[str, Mapping]) -> str:
     rows = flagged(out, sermons, saved)
     asked = sum(len(b) for b in saved.values())
+    likely = [r for r in rows if r['group'] == 'likely']
+    unclear = [r for r in rows if r['group'] == 'unclear']
     lines = ['# Christian nationalism: passages to read', '',
-             f'{len(rows)} of {asked} public-life blocks score {POSITIVE} or more on at least one indicator. For each, '
-             'judge whether the preacher holds the view (a real case) or not (a warning, refutation, prophecy or '
-             'other false match). Then run `pte analysis benchmark-explainer nationalism-decide`.', '']
-    for r in rows:
-        measures = ', '.join(f'{k} {v}' for k, v in r['measures'].items())
-        lines += [f"## {r['pastor']} · video {r['video_id']} · block {r['ordinal']} · {int(r['start_seconds'])} s",
-                  '', f'**{measures}**', '', f"> {r['text']}", '']
+             f'Of {asked} public-life blocks, {len(likely)} are likely (a question at {YES} or more) and {len(unclear)} '
+             f'are unclear (highest answer between {NO} and {YES}). For each, judge whether the preacher holds the view '
+             '(a real case) or not (a warning, refutation, prophecy or other false match). Then run '
+             '`pte analysis benchmark-explainer nationalism-decide`.', '']
+    for title, group in (('Likely', likely), ('Unclear', unclear)):
+        lines += [f'## {title} ({len(group)})', '']
+        for r in group:
+            measures = ', '.join(f'{k} {v}' for k, v in r['measures'].items())
+            lines += [f"### {r['pastor']} · video {r['video_id']} · block {r['ordinal']} · {int(r['start_seconds'])} s",
+                      '', f'**{measures}**', '', f"> {r['text']}", '']
     return '\n'.join(lines) + '\n'
 
 

@@ -362,3 +362,32 @@ Steps (`benchmark_explainer/nationalism.py`; each paid step has its own plan, le
 Church fit: `<base>/evaluation/church-concerns/peachtree-hills-v2.json` is v1 with A2 reading N1 to N4 (church fit's
 leaf floor 0.8 applies); v1 is unchanged. `church-fit` now refuses a concern whose signals no scored sermon has, so A2
 can never read as "not found" before the answers are merged.
+
+### 16.1 v1 sample check failed; v2 follows the Jev guidance (2026-11-25)
+
+**v1 result** (`nationalism-v1/probe/`, $0.0011): FAILED under its frozen mark, with 4 of 17 wrong and 0 critical
+wrong. All nine passages that must not count scored at most 0.06 on every question, including the Adventist
+church-state and Revelation 13 passages. Every expected question was found (0.82 to 0.97). The four misses were the
+passages written for "enforced faith" and "Christian dominance": both questions fired together (0.74 to 0.97). The
+mark required exactly the expected questions, which contradicts the guidance that independent yes/no questions may
+be true together. v1 and its result are kept unchanged.
+
+**Review against the Jev skill and docs** (Brian: "tweak the questions to conform to guidance"):
+- One judgment per question: the two "or" indicators are split. Enforced faith becomes `enforced_christian_practice`
+  and `restricted_other_faiths`; partisan faithfulness becomes `party_faithfulness` and `opponents_enemies_of_god`.
+  Six questions in all.
+- Plain question text, with each exclusion moved into the criteria as a concrete "false" situation (new optional
+  `NoulLeafPack.exclusions`; every other pack's questions are unchanged, checked by digest).
+- Thresholds follow the guidance: yes at 0.7 or more, no at 0.3 or less, unsettled between.
+
+**v2 sample-check mark (fixed before any v2 result).** 22 passages: v1's 17, re-labelled for the split questions,
+plus five more, so that every question has at least two positives and there is one more non-partisan negative.
+- A passage written to count needs each expected question at 0.7 or more. Its other questions are reported, not
+  judged.
+- A passage that must not count needs every question at 0.3 or less.
+- Unsettled counts as wrong. Pass: at most one passage wrong and no critical passage wrong.
+- A failure is reported; it does not lead to a v3 written to pass.
+
+`REVIEW.md` lists "likely" blocks (any question at 0.7 or more) and "unclear" blocks (highest answer between 0.3
+and 0.7). Church fit keeps its leaf floor of 0.8. `peachtree-hills-v2.json` reads the six v2 questions. Outputs
+are under `nationalism-v2/`.

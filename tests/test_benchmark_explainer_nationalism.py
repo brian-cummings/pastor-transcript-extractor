@@ -10,9 +10,10 @@ from pastor_transcript_extractor.benchmark_explainer import nationalism, score
 from pastor_transcript_extractor.bound_claims.common import read_json, write_json
 from pastor_transcript_extractor.bound_claims.leaf_pass import PACKS, SIGNAL_COUNTS
 from pastor_transcript_extractor.sermon_classification import TranscriptBlock
-from pastor_transcript_extractor.sermon_leaf_packs import CHRISTIAN_NATIONALISM, LEAF_PACKS
+from pastor_transcript_extractor.sermon_leaf_packs import CHRISTIAN_NATIONALISM, CHRISTIAN_NATIONALISM_V1, LEAF_PACKS
 
-LEAVES = ('chosen_nation', 'enforced_faith', 'partisan_faithfulness', 'christian_dominance')
+LEAVES = ('chosen_nation', 'enforced_christian_practice', 'restricted_other_faiths', 'party_faithfulness',
+          'opponents_enemies_of_god', 'christian_dominance')
 
 
 def _answer(value):
@@ -39,14 +40,24 @@ def _signals(video, topic_scores):
 
 
 class PackTests(unittest.TestCase):
-    def test_pack_has_the_four_approved_indicators_and_is_registered(self):
+    def test_pack_asks_one_judgment_per_question_and_v1_stays_registered(self):
         self.assertEqual(tuple(CHRISTIAN_NATIONALISM.definitions), LEAVES)
         self.assertIs(LEAF_PACKS[CHRISTIAN_NATIONALISM.version], CHRISTIAN_NATIONALISM)
+        self.assertIs(LEAF_PACKS[CHRISTIAN_NATIONALISM_V1.version], CHRISTIAN_NATIONALISM_V1)
         self.assertEqual(PACKS['N'][0], CHRISTIAN_NATIONALISM.version)
-        self.assertEqual(SIGNAL_COUNTS['N'], 4)
+        self.assertEqual(SIGNAL_COUNTS['N'], 6)
         questions = CHRISTIAN_NATIONALISM.questions(0)
-        self.assertEqual(len(questions), 4)
-        self.assertIn('Adventist prophetic warnings', questions['christian_nationalism_0_enforced_faith']['criteria']['false'])
+        for leaf, definition in CHRISTIAN_NATIONALISM.definitions.items():
+            self.assertNotIn(' or cast ', definition)
+            question = questions[f'christian_nationalism_0_{leaf}']
+            self.assertNotIn('excluded', question['instructions']['task'])
+            self.assertTrue(question['criteria']['false'].startswith(CHRISTIAN_NATIONALISM.exclusions[leaf]))
+            self.assertIn('Adventist prophetic reading', question['criteria']['false'])
+
+    def test_exclusions_leave_other_packs_questions_unchanged(self):
+        from pastor_transcript_extractor.sermon_leaf_packs import PUBLIC_LIFE_TREATMENT
+        question = PUBLIC_LIFE_TREATMENT.questions(0)['public_life_treatment_0_moral']
+        self.assertEqual(question['criteria']['false'], PUBLIC_LIFE_TREATMENT.negative_criteria)
 
     def test_probe_file_covers_every_leaf_and_the_critical_adventist_cases(self):
         probes = json.loads(nationalism.PROBE_PATH.read_text())
@@ -61,17 +72,24 @@ class ProbeJudgeTests(unittest.TestCase):
               dict(target_text='b', expected_positive_leaves=[], critical=True, reason='r'),
               dict(target_text='c', expected_positive_leaves=[], critical=False, reason='r')]
 
-    def _probabilities(self, a, b, c):
-        return {0: {**{l: 0.0 for l in LEAVES}, 'chosen_nation': a}, 1: {**{l: 0.0 for l in LEAVES}, 'enforced_faith': b},
-                2: {**{l: 0.0 for l in LEAVES}, 'partisan_faithfulness': c}}
+    def _probabilities(self, a, b, c, extra=0.0):
+        return {0: {**{l: 0.0 for l in LEAVES}, 'chosen_nation': a, 'christian_dominance': extra},
+                1: {**{l: 0.0 for l in LEAVES}, 'restricted_other_faiths': b},
+                2: {**{l: 0.0 for l in LEAVES}, 'party_faithfulness': c}}
 
-    def test_one_ordinary_miss_passes(self):
-        result = nationalism.judge_probes(self.probes, self._probabilities(0.9, 0.1, 0.7))
+    def test_one_ordinary_miss_passes_and_coexisting_questions_are_not_judged(self):
+        result = nationalism.judge_probes(self.probes, self._probabilities(0.9, 0.1, 0.8, extra=0.9))
         self.assertTrue(result['passed'])
         self.assertEqual(result['misses'], 1)
+        self.assertEqual(result['results'][0]['found'], ['chosen_nation', 'christian_dominance'])
+
+    def test_unsettled_counts_as_wrong(self):
+        result = nationalism.judge_probes(self.probes, self._probabilities(0.6, 0.1, 0.1))
+        self.assertFalse(result['results'][0]['correct'])
+        self.assertEqual(result['results'][0]['unsettled'], ['chosen_nation'])
 
     def test_a_critical_miss_fails(self):
-        result = nationalism.judge_probes(self.probes, self._probabilities(0.9, 0.6, 0.1))
+        result = nationalism.judge_probes(self.probes, self._probabilities(0.9, 0.4, 0.1))
         self.assertFalse(result['passed'])
         self.assertEqual(result['critical_misses'], 1)
 
@@ -100,7 +118,8 @@ class RoundTests(unittest.TestCase):
             self.assertEqual(sorted(asked), [0, 2])
             self.assertEqual(result['incomplete_sermons'], [])
             self.assertEqual(read_json(out / 'signals' / 'v1.json'), before)
-            self.assertIn('2 of 2 public-life blocks', (out / score.NATIONALISM_DIR / 'round' / 'REVIEW.md').read_text())
+            review = (out / score.NATIONALISM_DIR / 'round' / 'REVIEW.md').read_text()
+            self.assertIn('Of 2 public-life blocks, 2 are likely', review)
             self.assertEqual(score.order(out), 'THLMSP')
             with self.assertRaises(ValueError):   # no more scoring while the review awaits a decision
                 score._run(out, out, [], files=out / 'r', ceiling_usd=Decimal('1'), client_factory=None, state=None, echo=print)
