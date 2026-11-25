@@ -410,3 +410,27 @@ rewrote the whole ledger twice: about 20 of the 26 minutes outside Jev.
 - **Worst-case requests are counted per sermon** (batches never span sermons; commit 2763b43).
 Tests: `tests/test_jev_concurrency.py` (same answers sequential and parallel, at most `workers` in flight, parallel
 requests never pass the ceiling in either ledger mode, journal replay after an interruption, one owner).
+
+### 16.2 v2 pool review and v3 (2026-11-25)
+
+**v2 pool round** (`nationalism-v2/round/`, $0.054, 170 requests, no failures; the attempt ceiling was amended once
+under the per-sermon count fix). Of 604 public-life blocks, 3 were likely and 30 unclear. Claude's read of all 33:
+none is a real case.
+- The 3 likely ones (chosen_nation, 0.79 to 0.83; videos 508, 130, 766) are Adventist teaching that God raised up the
+  United States for religious liberty. One says "I'm not saying that we're better than other nations"; another leads
+  into Revelation 13.
+- About 22 of the unclear ones are Adventist prophecy (Revelation 13, Sunday law, the mark of the beast), where
+  `opponents_enemies_of_god` drifts to 0.3 to 0.69. One passage denounces Christian nationalism outright (p106).
+- The closest to an indicator is a joke about wishing for a church-attendance blue law (p130, 0.46).
+- Under church fit's rules (floor 0.8, at least 2 sermons), no pastor would be listed.
+
+The defect is in v2's chosen_nation wording: "divine mandate" went beyond the approved indicator ("special covenant or
+divine status as a Christian nation"). **Decision** (Brian approved; recorded with `nationalism-decide --reject`): v2 is
+rejected and no reader changed.
+
+**v3** (`christian-nationalism-v3-chosen-nation-boundary`) changes only chosen_nation. It restores the approved wording
+and names the providential case ("God raised up, guided, or blessed the country for a purpose … without claiming it is
+a Christian nation") as a concrete "no". Its sample check uses v2's 22 passages plus three authored providential
+passages, all of which must not count; two of them are critical. The pass mark is unchanged. If it fails, the failure
+is reported and the question is not reworded again to pass. The `opponents_enemies_of_god` drift stays below church
+fit's floor and is not changed.

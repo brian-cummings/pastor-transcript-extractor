@@ -34,7 +34,7 @@ ROUTED = {'S': 'T:salvation_gospel', 'P': 'T:society_public_life', 'N': 'T:socie
 ROUTE_MIN = 0.55
 ORDER = 'THLMSP'
 # Christian nationalism (N, section 16) joins every round only after Brian accepts its review.
-NATIONALISM_DIR = 'nationalism-v2'
+NATIONALISM_DIR = 'nationalism-v3'
 
 
 def nationalism_decision(out: Path) -> str | None:

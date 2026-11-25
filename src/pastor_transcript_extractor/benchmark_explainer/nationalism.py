@@ -1,7 +1,7 @@
 """Christian nationalism indicators (avoid concern A2; docs/BENCHMARK_EXPLAINER.md section 16).
 
-Three steps under `<out>/nationalism-v2/` (v2: one judgment per question, per the Jev guidance; v1's probe result
-stays in `nationalism-v1/`). Fixed before any v2 result:
+Three steps under `<out>/nationalism-v3/` (v2: one judgment per question, per the Jev guidance; v3: the chosen-nation
+boundary; earlier results stay in `nationalism-v1/` and `nationalism-v2/`). Fixed before any v2 result, unchanged for v3:
 1. `probe` (paid, cents): the authored sample passages. A judged answer is yes at 0.7 or more and no at 0.3 or less;
    between is unsettled and counts as wrong. On a passage written to count, each expected question must be yes;
    its other questions are reported but not judged, since indicators may be true together. On a passage that must
@@ -35,7 +35,7 @@ PACK = PACKS[LETTER][0]
 ROUTE = score.ROUTED[LETTER]
 YES = 0.7
 NO = 0.3
-PROBE_PATH = Path(__file__).resolve().parent.parent / 'data' / 'christian-nationalism-probes-v2.json'
+PROBE_PATH = Path(__file__).resolve().parent.parent / 'data' / 'christian-nationalism-probes-v3.json'
 MAX_PROBE_MISSES = 1
 MAX_INVOCATIONS = 2
 

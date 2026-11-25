@@ -306,7 +306,7 @@ CHRISTIAN_NATIONALISM_V1 = NoulLeafPack(
 
 # v2 (Brian, 2026-11-25: conform to the Jev guidance): one judgment per question, so the two "or" indicators are
 # split; the question text is plain and each exclusion is a concrete "false" situation in the criteria.
-CHRISTIAN_NATIONALISM = NoulLeafPack(
+CHRISTIAN_NATIONALISM_V2 = NoulLeafPack(
     version="christian-nationalism-v2-atomic-indicators",
     state_key="christian_nationalism_blocks", question_prefix="christian_nationalism",
     definitions={
@@ -338,12 +338,32 @@ CHRISTIAN_NATIONALISM = NoulLeafPack(
     boundary="A view the preacher quotes, describes, predicts, or rejects does not count.",
 )
 
+# v3 (Brian approved 2026-11-25, after the v2 pool review): only chosen_nation changes. v2's "divine mandate" went
+# beyond the approved indicator and caught Adventist teaching that God raised up the United States for religious
+# liberty (videos 508, 130, 766). v3 restores the approved wording and names that case as a "no".
+CHRISTIAN_NATIONALISM = replace(
+    CHRISTIAN_NATIONALISM_V2,
+    version="christian-nationalism-v3-chosen-nation-boundary",
+    definitions={
+        **CHRISTIAN_NATIONALISM_V2.definitions,
+        "chosen_nation": "teach that a present-day nation has a special covenant with God or a divine status as a Christian nation",
+    },
+    exclusions={
+        **CHRISTIAN_NATIONALISM_V2.exclusions,
+        "chosen_nation": (
+            "The target says God raised up, guided, or blessed the country for a purpose, such as religious liberty "
+            "or spreading the gospel, without claiming it is a Christian nation with a covenant or divine status; or "
+            "it speaks of Israel in Scripture, the church as God's people, or God's rule over all nations."
+        ),
+    },
+)
+
 
 # Extend this registry for subsequent packs; transport/cache machinery stays shared.
 LEAF_PACKS = {spec.version: spec for spec in (
     LISTENER_DIRECTIVES_V1, LISTENER_DIRECTIVES_V2, LISTENER_DIRECTIVE_REFINEMENT_V2,
     LISTENER_DIRECTIVES, LISTENER_DIRECTIVE_REFINEMENT, PUBLIC_LIFE_TREATMENT_V1,
-    PUBLIC_LIFE_TREATMENT, PUBLIC_LIFE_REFINEMENT, SOURCE_MATERIAL, CHRISTIAN_NATIONALISM_V1, CHRISTIAN_NATIONALISM,
+    PUBLIC_LIFE_TREATMENT, PUBLIC_LIFE_REFINEMENT, SOURCE_MATERIAL, CHRISTIAN_NATIONALISM_V1, CHRISTIAN_NATIONALISM_V2, CHRISTIAN_NATIONALISM,
 )}
 LISTENER_DIRECTIVE_ROUTE_VERSION = "listener-directive-route-eligible-v1-candidate"
 

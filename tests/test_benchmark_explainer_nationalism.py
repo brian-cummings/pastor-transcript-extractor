@@ -10,7 +10,7 @@ from pastor_transcript_extractor.benchmark_explainer import nationalism, score
 from pastor_transcript_extractor.bound_claims.common import read_json, write_json
 from pastor_transcript_extractor.bound_claims.leaf_pass import PACKS, SIGNAL_COUNTS
 from pastor_transcript_extractor.sermon_classification import TranscriptBlock
-from pastor_transcript_extractor.sermon_leaf_packs import CHRISTIAN_NATIONALISM, CHRISTIAN_NATIONALISM_V1, LEAF_PACKS
+from pastor_transcript_extractor.sermon_leaf_packs import CHRISTIAN_NATIONALISM, CHRISTIAN_NATIONALISM_V1, CHRISTIAN_NATIONALISM_V2, LEAF_PACKS
 
 LEAVES = ('chosen_nation', 'enforced_christian_practice', 'restricted_other_faiths', 'party_faithfulness',
           'opponents_enemies_of_god', 'christian_dominance')
@@ -53,6 +53,14 @@ class PackTests(unittest.TestCase):
             self.assertNotIn('excluded', question['instructions']['task'])
             self.assertTrue(question['criteria']['false'].startswith(CHRISTIAN_NATIONALISM.exclusions[leaf]))
             self.assertIn('Adventist prophetic reading', question['criteria']['false'])
+
+    def test_v3_changes_only_the_chosen_nation_question(self):
+        v2, v3 = CHRISTIAN_NATIONALISM_V2.questions(0), CHRISTIAN_NATIONALISM.questions(0)
+        changed = sorted(k for k in v3 if v3[k] != v2[k])
+        self.assertEqual(changed, ['christian_nationalism_0_chosen_nation'])
+        self.assertNotIn('mandate', v3['christian_nationalism_0_chosen_nation']['instructions']['task'])
+        self.assertIn('raised up', v3['christian_nationalism_0_chosen_nation']['criteria']['false'])
+        self.assertIs(LEAF_PACKS[CHRISTIAN_NATIONALISM_V2.version], CHRISTIAN_NATIONALISM_V2)
 
     def test_exclusions_leave_other_packs_questions_unchanged(self):
         from pastor_transcript_extractor.sermon_leaf_packs import PUBLIC_LIFE_TREATMENT
