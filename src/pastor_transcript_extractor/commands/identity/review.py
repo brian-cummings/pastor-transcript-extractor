@@ -43,6 +43,10 @@ from pastor_transcript_extractor.speaker_pair_review import (
 from pastor_transcript_extractor.speaker_review_invalidation import (
     load_review_revocations,
 )
+from pastor_transcript_extractor.speaker_observation_fallback import (
+    choose_observation,
+    media_is_local,
+)
 from pastor_transcript_extractor.speaker_negative_window_audit import (
     audit_speaker_negative_windows,
 )
@@ -341,6 +345,34 @@ def review_speaker_pair(
             )
             for artifact, observation in zip(registered_artifacts, observations)
         ]
+        fallbacks: list = [None, None]
+        if not all(requested_fingerprints) and selection_manifest_json is None:
+            # Valid saved clips of an older observation stay usable when the newest one needs offline audio.
+            revoked = load_review_revocations(
+                evaluation_root.expanduser().resolve()
+            ).affected_observation_fingerprints
+            for side, (video, artifact) in enumerate(zip(videos, registered_artifacts)):
+                observations[side], canonical_clips[side], fallbacks[side] = choose_observation(
+                    observations[side],
+                    canonical_clips[side],
+                    artifact,
+                    lambda video=video: database.list_speaker_observations(video_id=video.id),
+                    load_clips=lambda artifact, observation: load_verified_canonical_clips(
+                        artifact, observation, evaluation_root=evaluation_root_for(paths)
+                    ),
+                    review_action=lambda observation: database.get_effective_observation_review_action(
+                        observation.id
+                    ),
+                    revoked_fingerprints=revoked,
+                    media_local=media_is_local(artifact),
+                )
+            for side, fallback in zip(("A", "B"), fallbacks):
+                if fallback is not None:
+                    console.print(
+                        f"Observation {side}: using saved clips of observation {fallback.used_observation_id} "
+                        f"({fallback.used_fingerprint[:12]}) instead of the newest "
+                        f"({fallback.newest_fingerprint[:12]}): {fallback.reason}."
+                    )
         audio_paths = [
             (
                 Path(artifact.artifact_path)
@@ -382,6 +414,20 @@ def review_speaker_pair(
                 raise ValueError(
                     "selection manifest does not match selected observations"
                 )
+        elif any(fallbacks):
+            selection_manifest = {
+                "selection_origin": "manual",
+                "selection_objective": "manual_exact_pair_review",
+                "selected_observation_fingerprints": {
+                    "a": observations[0].input_fingerprint,
+                    "b": observations[1].input_fingerprint,
+                },
+                "saved_clip_fallback": {
+                    side: fallback.manifest()
+                    for side, fallback in zip(("a", "b"), fallbacks)
+                    if fallback is not None
+                },
+            }
         draft = create_review_draft(
             observation_a=observations[0],
             observation_b=observations[1],

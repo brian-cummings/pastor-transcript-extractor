@@ -1015,6 +1015,7 @@ class SpeakerPairReviewTests(unittest.TestCase):
         database = SimpleNamespace(
             get_video_by_youtube_id=lambda value: SimpleNamespace(id=value),
             get_latest_speaker_observation_for_video=lambda _video_id: self.observation_a,
+            list_speaker_observations=lambda video_id: [self.observation_a],  # no older observation to fall back to
         )
         draft = SimpleNamespace(
             packet_path=self.evaluation_root / "drafts" / "pair.html",
@@ -1087,6 +1088,7 @@ class SpeakerPairReviewTests(unittest.TestCase):
         database = SimpleNamespace(
             get_video_by_youtube_id=lambda value: SimpleNamespace(id=value),
             get_latest_speaker_observation_for_video=lambda _video_id: self.observation_a,
+            list_speaker_observations=lambda video_id: [self.observation_a],  # no older observation to fall back to
         )
         artifacts = [
             SimpleNamespace(
