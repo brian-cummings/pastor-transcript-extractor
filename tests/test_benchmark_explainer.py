@@ -135,7 +135,7 @@ class SermonReviewTests(unittest.TestCase):
         from pastor_transcript_extractor.bound_claims.common import write_json
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            write_json(out / 'sermons.json', [_sermon(v, p) for v, p in ((1, 'b65'), (2, 'b65'), (3, 'b66'))])
+            write_json(out / 'sermons.json', [_sermon(v, p) for v, p in ((1, 'b65'), (2, 'b65'), (3, 'b66'), (4, 'p9'), (5, 'p9'))])
             write_json(out / 'sermon_check.json', dict(checks=[dict(video_id=v, flagged=False) for v in (1, 2, 3)]))
             with mock.patch.object(runner, '_paths', return_value=(out, out, out / 'db')):
                 runner.sermon_decide(out, [2], 'file:66')
@@ -144,8 +144,11 @@ class SermonReviewTests(unittest.TestCase):
                     runner.sermon_decide(out, [1], 'file:99')
                 with self.assertRaises(ValueError):
                     runner.sermon_decide(out, [7], 'drop')
+                runner.sermon_decide(out, [4], 'drop')         # a pool sermon can be dropped
+                with self.assertRaises(ValueError):
+                    runner.sermon_decide(out, [5], 'file:66')  # but not filed under a benchmark
             active = runner._active_sermons(out)
-            self.assertEqual([(s['video_id'], s['pastor']) for s in active], [(1, 'b65'), (2, 'b66')])
+            self.assertEqual([(s['video_id'], s['pastor']) for s in active], [(1, 'b65'), (2, 'b66'), (5, 'p9')])
 
 
 class WideningTests(unittest.TestCase):
@@ -175,6 +178,25 @@ class WideningTests(unittest.TestCase):
             self.assertEqual(read_json(round_2 / 'score_plan.json')['video_ids'], [2])
             self.assertTrue((round_2 / 'score.json').exists() and (out / 'signals' / 'v2.json').exists())
             self.assertEqual(second['plan']['invocations'], 1)
+
+    def test_a_round_that_stopped_before_its_plan_is_started_over_in_the_same_folder(self):
+        import tempfile
+        from decimal import Decimal
+        from pathlib import Path
+        from unittest import mock
+        from pastor_transcript_extractor.benchmark_explainer import score
+        from pastor_transcript_extractor.bound_claims.common import read_json
+        plan = dict(sermons=1, blocks=1, cache_misses={}, reusable_saved_answers=0, worst_case_requests=3,
+                    worst_case_reserved_usd='0', ceiling_usd='15.00')
+        fake = lambda out, sermon, client, failures, echo: dict(video_id=sermon['video_id'], pastor=sermon['pastor'], calls=1, blocks=[])
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / 'added-rounds' / 'round-2').mkdir(parents=True)   # the census failed before the plan was written
+            with mock.patch.object(score, 'census', return_value=dict(plan)), mock.patch.object(score, 'score_sermon', fake):
+                score.run_round(out, out, [_sermon(1, 'b65')], ceiling_usd=Decimal('3.00'),
+                                client_factory=lambda model: None, echo=lambda *_: None)
+            self.assertEqual(read_json(out / 'added-rounds' / 'round-2' / 'score_plan.json')['video_ids'], [1])
+            self.assertFalse((out / 'added-rounds' / 'round-3').exists())
 
     def test_add_sermons_appends_only_new_benchmark_recordings(self):
         import tempfile
@@ -227,7 +249,8 @@ class AddPoolTests(unittest.TestCase):
                     mock.patch.object(runner.data, 'as_dicts', return_value=now), \
                     mock.patch.object(runner.data, 'canonical_pool', side_effect=lambda db, s: s), \
                     mock.patch.object(runner.data, 'pastor_names', names), \
-                    mock.patch.object(runner, '_measure', return_value={'F:sermon_minutes': 30}):
+                    mock.patch.object(runner, '_measure', return_value={'F:sermon_minutes': 30}), \
+                    mock.patch.object(runner, '_rejected_no_sermon', return_value=False):
                 result = runner.add_pool(out, echo=lambda *_: None)
                 again = runner.add_pool(out, echo=lambda *_: None)
             self.assertEqual(result['added_sermons'], 2)
@@ -237,6 +260,34 @@ class AddPoolTests(unittest.TestCase):
             self.assertAlmostEqual(result['estimated_jev_usd'], round(60 * runner.USD_PER_BLOCK, 2))
             self.assertEqual(again['added_sermons'], 0)
             self.assertEqual([s['video_id'] for s in read_json(out / 'sermons.json')], [1, 2, 3, 4])
+
+    def test_add_pool_leaves_out_a_recording_the_classifier_rejected_as_no_sermon(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from pastor_transcript_extractor.benchmark_explainer import runner
+        from pastor_transcript_extractor.bound_claims.common import read_json, write_json
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            funeral, sermon = out / 'funeral.json', out / 'sermon.json'
+            # Video 598's shape: a stale rule-based window, but the current classifier rejected it with no labels.
+            write_json(funeral, dict(sermon_window={'start_seconds': 1, 'end_seconds': 2},
+                                     final_disposition={'status': 'rejected_no_sermon'},
+                                     classification=dict(blocks=[{'block_id': 1}], classifications=[])))
+            write_json(sermon, dict(final_disposition={'status': 'accepted_sermon'}, classification={}))
+            write_json(out / 'sermons.json', [dict(_sermon(1, 'p1'), extraction_path=str(sermon))])
+            write_json(out / 'measured.json', {})
+            now = [dict(_sermon(1, 'p1'), extraction_path=str(sermon)), dict(_sermon(2, 'p1'), extraction_path=str(funeral)),
+                   dict(_sermon(3, 'p1'), extraction_path=str(sermon))]
+            with mock.patch.object(runner, '_paths', return_value=(out, out, out / 'db')), \
+                    mock.patch.object(runner.data, 'load', return_value=[]), \
+                    mock.patch.object(runner.data, 'as_dicts', return_value=now), \
+                    mock.patch.object(runner.data, 'canonical_pool', side_effect=lambda db, s: s), \
+                    mock.patch.object(runner.data, 'pastor_names', lambda db, pastors: {p: 'A' for p in pastors}), \
+                    mock.patch.object(runner, '_measure', return_value={'F:sermon_minutes': 30}):
+                result = runner.add_pool(out, echo=lambda *_: None)
+            self.assertEqual(result['left_out_classifier_rejected_no_sermon'], [2])
+            self.assertEqual([s['video_id'] for s in read_json(out / 'sermons.json')], [1, 3])
 
     def test_add_pool_refuses_when_a_known_sermon_changed_pastor(self):
         import tempfile

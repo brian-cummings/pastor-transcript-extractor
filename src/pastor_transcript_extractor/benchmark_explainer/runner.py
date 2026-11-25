@@ -148,6 +148,14 @@ def _usd_per_minute(out: Path, sermons: list[dict], measured: dict) -> float:
     return USD_PER_BLOCK * blocks / minutes if minutes else USD_PER_BLOCK
 
 
+def _rejected_no_sermon(extraction_path: str) -> bool:
+    """The current classifier rejected the recording as not a sermon (a funeral, a concert). Its file can still carry
+    an older rule-based sermon window, which is how profile analysis admitted it; its blocks have no labels."""
+    payload = read_json(Path(extraction_path))
+    disposition = payload.get('final_disposition') or (payload.get('classification') or {}).get('final_disposition') or {}
+    return disposition.get('status') == 'rejected_no_sermon'
+
+
 def add_pool(base_dir: Path, *, include_unnamed: bool = False, echo=print) -> dict:
     """Free: add pool sermons that profile analysis has and the explainer lacks (after `pte analysis backfill`):
     new sermons of pool pastors, and the sermons of newly analyzed named profiles (unnamed ones only with
@@ -164,7 +172,9 @@ def add_pool(base_dir: Path, *, include_unnamed: bool = False, echo=print) -> di
         raise ValueError(f'{len(moved)} explainer sermons now belong to a different profile ({moved[:5]}); '
                          'resolve the profile change before adding to the pool')
     in_pool = set(before.values())
-    new = [s for s in current if s['video_id'] not in known]
+    unseen = [s for s in current if s['video_id'] not in known]
+    not_sermons = sorted(s['video_id'] for s in unseen if _rejected_no_sermon(s['extraction_path']))
+    new = [s for s in unseen if s['video_id'] not in not_sermons]
     names = data.pastor_names(database, sorted({s['pastor'] for s in new}))
     skipped = Counter(s['pastor'] for s in new
                       if s['pastor'] not in in_pool and not include_unnamed and names[s['pastor']].startswith('profile '))
@@ -188,6 +198,7 @@ def add_pool(base_dir: Path, *, include_unnamed: bool = False, echo=print) -> di
         pool_pastors_with_new_sermons={names[p]: n for p, n in sorted(by_pastor.items()) if p in in_pool},
         skipped_unnamed_profiles={p: n for p, n in sorted(skipped.items())},
         no_longer_in_profile_analysis=len(retired),
+        left_out_classifier_rejected_no_sermon=not_sermons,
         benchmark_profiles_left_out=left_out.get('benchmark_profiles', []),
         videos_listed_by_two_profiles=[f"{v['video_id']}: kept p{v['kept']}, also p{v['also_listed_by']}" for v in left_out.get('shared_videos', [])],
         benchmark_sermons_dropped_from_other_profiles=left_out.get('benchmark_sermons_in_other_profiles', []),
@@ -253,13 +264,15 @@ def _parse_decision(decision: str) -> str:
 
 def sermon_decide(base_dir: Path, video_ids: list[int], decision: str) -> dict:
     """Record one decision for several benchmark recordings without the interactive review: keep, drop, or
-    `file:<pastor id>` to count a recording as the other benchmark's (a sermon filed under the wrong channel)."""
+    `file:<pastor id>` to count a recording as the other benchmark's (a sermon filed under the wrong channel).
+    A pool recording can only be dropped (for example one the classifier rejected as not a sermon)."""
     out, _, _ = _paths(base_dir)
     decision = _parse_decision(decision)
     checks = {str(c['video_id']): c for c in _need(out / 'sermon_check.json', 'sermon-check')['checks']}
-    unknown = [v for v in video_ids if str(v) not in checks]
+    pool = {str(s['video_id']) for s in _need(out / 'sermons.json', 'sermon-check') if s['pastor'].startswith('p')}
+    unknown = [v for v in video_ids if str(v) not in checks and not (decision == 'drop' and str(v) in pool)]
     if unknown:
-        raise ValueError(f'not benchmark recordings: {unknown}')
+        raise ValueError(f'not benchmark recordings{" or explainer pool sermons" if decision == "drop" else ""}: {unknown}')
     path = out / 'sermon_decisions.json'
     decisions = read_json(path) if path.exists() else {}
     for video in video_ids:

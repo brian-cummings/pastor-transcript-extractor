@@ -48,9 +48,9 @@ def sermon_review(base_dir: Path = BASE,
 
 @app.command('sermon-decide')
 def sermon_decide(base_dir: Path = BASE,
-                  video: list[int] = typer.Option(..., '--video', help='Benchmark recording (video id); repeatable.'),
+                  video: list[int] = typer.Option(..., '--video', help='Benchmark recording, or a pool sermon to drop (video id); repeatable.'),
                   decision: str = typer.Option(..., '--decision', help='keep, drop, or file:<benchmark pastor id> to count it as that benchmark.')):
-    """Record one keep/drop/file decision for the given benchmark recordings, without the interactive review."""
+    """Record one keep/drop/file decision for the given benchmark recordings, without the interactive review. Pool sermons can only be dropped."""
     from ...benchmark_explainer import runner
     _call(runner.sermon_decide, base_dir, video, decision)
 

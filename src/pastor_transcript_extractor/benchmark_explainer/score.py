@@ -155,7 +155,9 @@ def run_round(out: Path, evaluation_root: Path, sermons: list[dict], *, ceiling_
     otherwise a new round starts. The approved run's files are never touched."""
     rounds = sorted((out / ADDED_DIR).glob('round-*'), key=lambda d: int(d.name.split('-')[1])) if (out / ADDED_DIR).exists() else []
     last = rounds[-1] if rounds else None
-    if last is not None and not (last / 'score.json').exists():
+    if last is not None and not (last / 'score_plan.json').exists():
+        files = last   # a round that stopped before its plan was written spent nothing: start it over
+    elif last is not None and not (last / 'score.json').exists():
         planned = set(read_json(last / 'score_plan.json')['video_ids'])
         files, sermons = last, [s for s in sermons if s['video_id'] in planned]
         if Decimal(read_json(last / 'score_plan.json')['ceiling_usd']) != ceiling_usd:
