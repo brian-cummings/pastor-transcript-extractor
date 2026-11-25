@@ -151,7 +151,8 @@ def add(out: Path, sermons: list[dict], *, ceiling_usd: Decimal, check_only: boo
     unscored = [s['video_id'] for s in sermons if not (out / 'signals' / f"v{s['video_id']}.json").exists()]
     if unscored:
         raise ValueError(f'{len(unscored)} kept sermons are not scored yet ({unscored[:5]}): run `score-added` first')
-    work, misses = [], 0
+    work, misses, requests = [], 0, 0
+    per_block = {LETTER: len(CHRISTIAN_NATIONALISM.definitions)}
     for sermon in sermons:
         signals = read_json(out / 'signals' / f"v{sermon['video_id']}.json")
         chosen = routed(signals)
@@ -160,10 +161,11 @@ def add(out: Path, sermons: list[dict], *, ceiling_usd: Decimal, check_only: boo
         _, blocks, contexts = score.sermon_blocks(sermon['extraction_path'])
         blocks = [b for b in blocks if b.block_id in chosen]
         cache = score.cache_for(out, sermon['video_id'])
-        misses += sum(1 for b in blocks if not any(cache._pack_path(PACK, i).exists()
+        missing = sum(1 for b in blocks if not any(cache._pack_path(PACK, i).exists()
                                                     for i in arms._identities(cache, b, PACK, contexts[b.block_id])))
+        misses += missing
+        requests += worst_case_requests({LETTER: missing}, per_block)   # batches never span sermons
         work.append((sermon, blocks, contexts))
-    requests = worst_case_requests({LETTER: misses}, {LETTER: len(CHRISTIAN_NATIONALISM.definitions)})
     census = dict(sermons=len(sermons), sermons_with_routed_blocks=len(work), routed_blocks=sum(len(b) for _, b, _ in work),
                   cache_misses=misses, worst_case_requests=requests,
                   worst_case_reserved_usd=str(JEV_REQUEST_RESERVATION * requests), ceiling_usd=str(ceiling_usd))
@@ -171,11 +173,11 @@ def add(out: Path, sermons: list[dict], *, ceiling_usd: Decimal, check_only: boo
         return census
     files = folder(out) / 'round'
     plan = _start(files, census | dict(video_ids=[s['video_id'] for s, _, _ in work],
-                                       ceiling_attempts=requests + 6), state)
+                                       ceiling_attempts=requests + ATTEMPT_MARGIN), state)
     if Decimal(plan['ceiling_usd']) != ceiling_usd:
         raise ValueError(f"The round was frozen with --ceiling-usd {plan['ceiling_usd']}; resume with that ceiling")
     planned = set(plan['video_ids'])
-    ledger = PilotLedger(files / 'ledger.json', ceiling_usd=ceiling_usd, ceiling_attempts=plan['ceiling_attempts'])
+    ledger = _amended_ledger(files, plan, requests)
     saved = read_json(files / 'signals.json') if (files / 'signals.json').exists() else {}
     failures: list[dict] = []
     for number, (sermon, blocks, contexts) in enumerate(work, 1):
@@ -205,6 +207,32 @@ def add(out: Path, sermons: list[dict], *, ceiling_usd: Decimal, check_only: boo
         (files / 'REVIEW.md').write_text(review_markdown(out, sermons, saved))
         summary['review'] = str(files / 'REVIEW.md')
     return summary
+
+
+ATTEMPT_MARGIN = 6
+
+
+def _amended_ledger(files: Path, plan: dict, remaining_requests: int):
+    """The round's ledger. Plans frozen before the per-sermon count fix (2026-11-25) counted batches across sermons
+    and set too few attempts; on resume the attempt ceiling is raised to the attempts used plus the remaining worst
+    case, recorded in the plan. The dollar ceiling never changes."""
+    from datetime import datetime, timezone
+    from ..bound_claims.ledger import PilotLedger
+    ceiling_usd = Decimal(plan['ceiling_usd'])
+    path = files / 'ledger.json'
+    used = len(read_json(path)['entries']) if path.exists() else 0
+    needed = used + remaining_requests + ATTEMPT_MARGIN
+    if path.exists() and needed > plan['ceiling_attempts']:
+        ledger = PilotLedger(path, ceiling_usd=ceiling_usd, ceiling_attempts=needed)
+        previous = ledger.adopt_ceiling()
+        plan.setdefault('attempt_ceiling_amendments', []).append(dict(
+            previous=previous['attempts'], new=needed, attempts_used=used, remaining_worst_case=remaining_requests,
+            reason='worst case was counted across sermons, but batches never span sermons (fix 2026-11-25)',
+            at=datetime.now(timezone.utc).isoformat()))
+        plan['ceiling_attempts'] = needed
+        write_json(files / 'plan.json', plan)
+        return ledger
+    return PilotLedger(path, ceiling_usd=ceiling_usd, ceiling_attempts=plan['ceiling_attempts'])
 
 
 def flagged(out: Path, sermons: list[dict], saved: Mapping[str, Mapping]) -> list[dict]:

@@ -71,8 +71,10 @@ def census(out: Path, evaluation_root: Path, sermons: list[dict], *, seed: bool)
     letters = order(out)
     misses = {letter: 0 for letter in letters}
     seeded = {'reusable': 0, 'already_here': 0}
-    blocks_total = 0
+    blocks_total = requests = 0
+    per_block = {letter: SIGNAL_COUNTS[letter] for letter in letters}
     for sermon in sermons:
+        sermon_misses = {letter: 0 for letter in letters}
         _, blocks, contexts = sermon_blocks(sermon['extraction_path'])
         blocks_total += len(blocks)
         cache = cache_for(out, sermon['video_id'])
@@ -91,9 +93,10 @@ def census(out: Path, evaluation_root: Path, sermons: list[dict], *, seed: bool)
                 saved = any((root / 'packs' / pack / name).exists() for root in roots for name in names)
                 if not here and not saved:
                     misses[letter] += 1
+                    sermon_misses[letter] += 1
                 elif saved and not here and not seed:
                     seeded['reusable'] += 1
-    requests = worst_case_requests(misses, {letter: SIGNAL_COUNTS[letter] for letter in letters})
+        requests += worst_case_requests(sermon_misses, per_block)   # batches never span sermons
     return dict(sermons=len(sermons), blocks=blocks_total, cache_misses=misses, reusable_saved_answers=seeded['reusable'],
                 worst_case_requests=requests, worst_case_reserved_usd=str(JEV_REQUEST_RESERVATION * requests),
                 expected_usd_note='real usage has run at about a tenth of the reservation (section 31 ledgers)',

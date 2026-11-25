@@ -149,3 +149,33 @@ class RoundTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AttemptCountTests(unittest.TestCase):
+    def test_worst_case_counts_each_sermon_separately(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            sermons = []
+            for video in range(1, 4):   # three sermons, one public-life block each: three requests, not one
+                write_json(out / 'signals' / f'v{video}.json', _signals(video, [0.9, 0.1]))
+                sermons.append(dict(video_id=video, pastor='p1', extraction_path='x'))
+            write_json(out / score.NATIONALISM_DIR / 'probe' / 'result.json', {'passed': True})
+            blocks = [TranscriptBlock(block_id=i, segment_indexes=[i], start_seconds=0, end_seconds=1, text=f't{i}') for i in range(2)]
+            with mock.patch.object(score, 'sermon_blocks', return_value=(None, blocks, {0: None, 1: None})), \
+                 mock.patch.object(score, 'cache_for', return_value=FakeCache([], 0.1)), \
+                 mock.patch.object(nationalism.arms, '_identities', return_value=[{}]):
+                self.assertEqual(nationalism.add(out, sermons, ceiling_usd=Decimal('0.50'), check_only=True)['worst_case_requests'], 3)
+
+    def test_resume_raises_an_undercounted_attempt_ceiling_and_records_it(self):
+        from pastor_transcript_extractor.bound_claims.ledger import PilotLedger
+        with tempfile.TemporaryDirectory() as tmp:
+            files = Path(tmp)
+            ledger = PilotLedger(files / 'ledger.json', ceiling_usd=Decimal('0.50'), ceiling_attempts=2)
+            for i in range(2):
+                ledger.reserve(f'leaf/v{i}/x/0-0/0', 'leaf', Decimal('0.001'))
+            plan = dict(ceiling_usd='0.50', ceiling_attempts=2)
+            amended = nationalism._amended_ledger(files, plan, remaining_requests=5)
+            self.assertEqual(amended.ceiling_attempts, 2 + 5 + nationalism.ATTEMPT_MARGIN)
+            self.assertEqual(read_json(files / 'plan.json')['attempt_ceiling_amendments'][0]['previous'], 2)
+            self.assertEqual(amended.ceiling_usd, Decimal('0.50'))
+            amended.reserve('leaf/v9/x/0-0/0', 'leaf', Decimal('0.001'))   # now fits
