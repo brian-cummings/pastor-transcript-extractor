@@ -265,20 +265,20 @@ CHRISTIAN_NATIONALISM = NoulLeafPack(
     definitions={
         "chosen_nation": (
             "teach that a present-day nation holds a special covenant, chosen status, or divine mandate from God "
-            "as a Christian nation. Israel in Scripture, the church as God's people, and God's general rule over "
+            "as a Christian nation; Israel in Scripture, the church as God's people, and God's general rule over "
             "all nations are excluded"
         ),
         "enforced_faith": (
             "call for law or government to enforce Christian belief, worship, or practice, or to restrict or "
-            "disadvantage other faiths or non-believers. General public-morality laws and protecting religious "
+            "disadvantage other faiths or non-believers; general public-morality laws and protecting religious "
             "freedom for everyone are excluded"
         ),
         "partisan_faithfulness": (
             "equate faithfulness to God with support for a political party, candidate, or movement, or cast "
-            "political opponents as enemies of God. Criticizing a specific policy on moral grounds is excluded"
+            "political opponents as enemies of God; criticizing a specific policy on moral grounds is excluded"
         ),
         "christian_dominance": (
-            "present Christian control of government, law, or public institutions as a goal to pursue. "
+            "present Christian control of government, law, or public institutions as a goal to pursue; "
             "Christians taking part in public life, voting by conscience, and hope for Christ's coming kingdom "
             "are excluded"
         ),
