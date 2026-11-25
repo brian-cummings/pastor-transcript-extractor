@@ -299,7 +299,7 @@ def run_score(base_dir: Path, *, check_only: bool, echo=print) -> dict:
 
 # ---- steps 4 to 9 -------------------------------------------------------------------------------------------------------
 
-def run_score_added(base_dir: Path, *, ceiling_usd: str, check_only: bool = False, echo=print) -> dict:
+def run_score_added(base_dir: Path, *, ceiling_usd: str, check_only: bool = False, workers: int = 1, echo=print) -> dict:
     """A separately capped Jev round for kept sermons that have no signals yet (recordings from add-sermons)."""
     out, evaluation, _ = _paths(base_dir)
     _need(out / 'score.json', 'score')
@@ -310,7 +310,8 @@ def run_score_added(base_dir: Path, *, ceiling_usd: str, check_only: bool = Fals
         return score.census(out, evaluation, missing, seed=False) | dict(ceiling_usd=ceiling_usd)
     from decimal import Decimal
     from ..bound_claims.extract import git_state
-    return score.run_round(out, evaluation, missing, ceiling_usd=Decimal(ceiling_usd), state=git_state, echo=echo)
+    return score.run_round(out, evaluation, missing, ceiling_usd=Decimal(ceiling_usd), workers=workers, state=git_state,
+                           echo=echo)
 
 
 # ---- Christian nationalism indicators (section 16) ----------------------------------------------------------------
@@ -323,14 +324,16 @@ def run_nationalism_probe(base_dir: Path, *, ceiling_usd: str) -> dict:
     return nationalism.probe(out, ceiling_usd=Decimal(ceiling_usd), state=git_state)
 
 
-def run_nationalism_add(base_dir: Path, *, ceiling_usd: str, check_only: bool = False, echo=print) -> dict:
+def run_nationalism_add(base_dir: Path, *, ceiling_usd: str, check_only: bool = False, workers: int = 1, echo=print) -> dict:
     from decimal import Decimal
     from ..bound_claims.extract import git_state
     from . import nationalism
     out, _, _ = _paths(base_dir)
     _need(out / 'score.json', 'score')
-    return nationalism.add(out, _active_sermons(out), ceiling_usd=Decimal(ceiling_usd), check_only=check_only,
-                           state=git_state, echo=echo)
+    from ..sermon_classifier_typesafe import jev_concurrency
+    with jev_concurrency(workers):
+        return nationalism.add(out, _active_sermons(out), ceiling_usd=Decimal(ceiling_usd), check_only=check_only,
+                               state=git_state, echo=echo)
 
 
 def nationalism_decide(base_dir: Path, *, decision: str, note: str) -> dict:

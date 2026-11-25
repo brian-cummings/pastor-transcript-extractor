@@ -6,6 +6,8 @@
   no other unused answer store exists. Then `church-fit`.
 - Christian nationalism (A2) built (section 16): Brian runs `nationalism-probe`, then after `score-added`,
   `nationalism-add`, reads `REVIEW.md` and runs `nationalism-decide`. Concerns `peachtree-hills-v2.json` reads it.
+- Faster rounds (section 17): parallel Jev requests in the shared block cache (`--workers 2` or `PTE_JEV_WORKERS`)
+  and a journal ledger for added rounds.
 - Next build: question-level answer reuse and one shared per-sermon answer store
   ([BENCHMARK_EXPLAINER.md](BENCHMARK_EXPLAINER.md) section 15, with its acceptance checks). Christian nationalism
   (A2) was built as its own pack instead, so it does not wait on this.

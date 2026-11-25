@@ -7,6 +7,8 @@ import json
 import math
 from pathlib import Path
 import re
+from contextlib import contextmanager
+import os
 from threading import Lock
 from typing import Any, Mapping, Protocol
 
@@ -81,6 +83,28 @@ BOUNDARY_NEIGHBORHOOD_MAX_BLOCKS = 5
 # Provider batch composition never participates in per-block cache identity.
 # Start with six blocks, but split a rejected token-heavy request recursively.
 BATCH_SIZE = 6
+# Jev requests kept in flight by every TypeSafeBlockCache (any pte step that asks Jev). 1 is the original one-at-a-time
+# order. Set per process with PTE_JEV_WORKERS or `jev_concurrency`. Rate limits are per organization; the TypeSafe SDK
+# waits and retries a request the limit turns away. Paid steps reserve each request's worst case under one lock first.
+MAX_JEV_WORKERS = 8
+_jev_workers = int(os.environ.get("PTE_JEV_WORKERS", "1"))
+
+
+def jev_workers() -> int:
+    return _jev_workers
+
+
+@contextmanager
+def jev_concurrency(workers: int):
+    global _jev_workers
+    if not 1 <= workers <= MAX_JEV_WORKERS:
+        raise ValueError(f"Jev workers must be 1 to {MAX_JEV_WORKERS}")
+    previous, _jev_workers = _jev_workers, workers
+    try:
+        yield
+    finally:
+        _jev_workers = previous
+
 # Field runs with the full role + treatment + topic pack showed that 150 output
 # questions can exceed Jev's request budget even when the target text is bounded.
 MAX_FINE_QUESTION_BUDGET = 75
@@ -394,6 +418,7 @@ class TypeSafeBlockCache:
         self.model = model
         self.hits = 0
         self.misses = 0
+        self._counter_lock = Lock()
         self.provider_requests = 0
         self.request_usage: list[dict[str, Any]] = []
         self._contextual_treatment_index: dict[str, Path] | None = None
@@ -1028,7 +1053,8 @@ class TypeSafeBlockCache:
                 else "fine" if FINE_PARENT_CONTEXT_KEY in recording_context
                 else "coarse"
             )
-            self.provider_requests += 1
+            with self._counter_lock:
+                self.provider_requests += 1
             try:
                 assessed = client.assess_blocks(
                     _recording_context_for_blocks(recording_context, batch),
@@ -1099,11 +1125,29 @@ class TypeSafeBlockCache:
             })
             return assessed
 
-        for missing_packs, missing_blocks in missing_by_set.items():
-            batch_size = self._batch_size(missing_packs)
-            for offset in range(0, len(missing_blocks), batch_size):
-                batch = missing_blocks[offset : offset + batch_size]
+        batches = [
+            (missing_blocks[offset : offset + self._batch_size(missing_packs)], missing_packs)
+            for missing_packs, missing_blocks in missing_by_set.items()
+            for offset in range(0, len(missing_blocks), self._batch_size(missing_packs))
+        ]
+        workers = min(jev_workers(), len(batches))
+        if workers <= 1:
+            for batch, missing_packs in batches:
                 assess_missing_batch(batch, missing_packs)
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = [pool.submit(assess_missing_batch, batch, packs) for batch, packs in batches]
+                error = None
+                for future in futures:
+                    try:
+                        future.result()
+                    except Exception as exc:   # first failure wins; batches not yet started are cancelled
+                        error = error or exc
+                        for other in futures:
+                            other.cancel()
+                if error is not None:
+                    raise error
         return {
             block.block_id: self._merge_packs(cached_packs[block.block_id])
             for block in blocks

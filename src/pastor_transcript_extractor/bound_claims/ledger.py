@@ -10,7 +10,10 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
 import fcntl
+import json
+import os
 from pathlib import Path
+import threading
 from typing import Any
 
 from .common import read_json, write_json
@@ -31,10 +34,64 @@ class CeilingExceeded(ValueError):
 
 
 class PilotLedger:
-    def __init__(self, path: Path, *, ceiling_usd: Decimal = CEILING_USD, ceiling_attempts: int = CEILING_ATTEMPTS):
+    """`journal=True` (opt-in, one process): state is kept in memory, each reserve or resolve appends one line to
+    `<ledger>.journal.jsonl`, and `checkpoint()` writes the full ledger and clears the journal. Reading replays the
+    journal, so an interrupted run still counts every reservation. The ceiling checks are the same in both modes."""
+
+    def __init__(self, path: Path, *, ceiling_usd: Decimal = CEILING_USD, ceiling_attempts: int = CEILING_ATTEMPTS,
+                 journal: bool = False):
         self.path = Path(path)
         self.ceiling_usd = Decimal(ceiling_usd)
         self.ceiling_attempts = ceiling_attempts
+        self.journal = journal
+        self._journal_path = self.path.with_name(self.path.name + '.journal.jsonl')
+        if journal:
+            self._thread_lock = threading.RLock()
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._owner = self.path.with_name(self.path.name + '.owner').open('a')
+            try:
+                fcntl.flock(self._owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise ValueError(f'{self.path} is in use by another run') from error
+            self._state = self._load()
+            self._total = self._committed(self._state)
+            self._prefixes: dict[str, int] = {}
+            for key in self._state['entries']:
+                self._count_prefix(key)
+        elif self._journal_path.exists():
+            raise ValueError(f'{self.path} has an unsaved journal; open it with journal=True')
+
+    def _load(self) -> dict[str, Any]:
+        ledger = self._read_file()
+        if self._journal_path.exists():
+            for line in self._journal_path.read_text().splitlines():
+                if line.strip():
+                    record = json.loads(line)
+                    ledger['entries'][record['id']] = record['entry']
+        return ledger
+
+    def _count_prefix(self, key: str) -> None:
+        prefix = key.rsplit('/', 1)[0] + '/'
+        self._prefixes[prefix] = self._prefixes.get(prefix, 0) + 1
+
+    def _append(self, entry_id: str, entry: dict[str, Any]) -> None:
+        with self._journal_path.open('a') as handle:
+            handle.write(json.dumps(dict(id=entry_id, entry=entry), sort_keys=True) + '\n')
+            handle.flush()
+
+    def close(self) -> None:
+        """Journal mode: release the one-process lock (the journal stays until the next checkpoint)."""
+        if self.journal and not self._owner.closed:
+            fcntl.flock(self._owner, fcntl.LOCK_UN)
+            self._owner.close()
+
+    def checkpoint(self) -> None:
+        """Journal mode: write the full ledger, then clear the journal (replay is idempotent if interrupted between)."""
+        if not self.journal:
+            return
+        with self._thread_lock:
+            write_json(self.path, self._state)
+            self._journal_path.unlink(missing_ok=True)
 
     @contextmanager
     def _locked(self):
@@ -47,6 +104,11 @@ class PilotLedger:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
     def _read(self) -> dict[str, Any]:
+        if self.journal:
+            return self._state
+        return self._read_file()
+
+    def _read_file(self) -> dict[str, Any]:
         if not self.path.exists():
             return dict(version=VERSION, ceiling_usd=str(self.ceiling_usd), ceiling_attempts=self.ceiling_attempts, entries={})
         ledger = read_json(self.path)
@@ -63,6 +125,9 @@ class PilotLedger:
         return total
 
     def committed_usd(self) -> Decimal:
+        if self.journal:
+            with self._thread_lock:
+                return self._total
         return self._committed(self._read())
 
     def attempt_count(self) -> int:
@@ -73,6 +138,9 @@ class PilotLedger:
         return None if entry is None else entry['status']
 
     def entry_count(self, prefix: str) -> int:
+        if self.journal and prefix.endswith('/'):
+            with self._thread_lock:
+                return sum(n for p, n in self._prefixes.items() if p.startswith(prefix))
         return sum(key.startswith(prefix) for key in self._read()['entries'])
 
     def remaining(self) -> tuple[Decimal, int]:
@@ -90,6 +158,20 @@ class PilotLedger:
     def reserve(self, entry_id: str, step: str, reserved_usd: Decimal, **detail: Any) -> None:
         if step not in STEPS:
             raise ValueError('Unknown pilot step')
+        if self.journal:
+            with self._thread_lock:
+                if entry_id in self._state['entries']:
+                    raise ValueError('Attempt already reserved; a lost or repeated request is never retried: ' + entry_id)
+                if (self._total + reserved_usd > self.ceiling_usd
+                        or len(self._state['entries']) + 1 > self.ceiling_attempts):
+                    raise CeilingExceeded('Reservation would exceed the pilot ceiling')
+                entry = dict(step=step, status='reserved', reserved_usd=str(reserved_usd),
+                             reserved_at=datetime.now(timezone.utc).isoformat(), **detail)
+                self._append(entry_id, entry)
+                self._state['entries'][entry_id] = entry
+                self._total += reserved_usd
+                self._count_prefix(entry_id)
+            return
         with self._locked():
             ledger = self._read()
             if entry_id in ledger['entries']:
@@ -104,22 +186,36 @@ class PilotLedger:
     def resolve(self, entry_id: str, *, actual_usd: Decimal | None, input_tokens: int | None = None,
                 output_tokens: int | None = None, **detail: Any) -> None:
         """Known usage replaces the reservation; unknown usage keeps it."""
+        if self.journal:
+            with self._thread_lock:
+                entry = dict(self._state['entries'][entry_id])
+                self._resolved(entry, actual_usd, input_tokens, output_tokens, detail)
+                self._append(entry_id, entry)
+                self._state['entries'][entry_id] = entry
+                if entry['status'] == 'resolved':
+                    self._total += Decimal(entry['actual_usd']) - Decimal(entry['reserved_usd'])
+            return
         with self._locked():
             ledger = self._read()
-            entry = ledger['entries'][entry_id]
-            if entry['status'] != 'reserved':
-                raise ValueError('Attempt already resolved')
-            if actual_usd is not None and actual_usd > Decimal(entry['reserved_usd']):
-                raise ValueError('Known usage exceeds its reservation; ledger kept at the reservation')
-            if actual_usd is None:
-                entry.update(status='usage_unknown', **detail)
-            else:
-                entry.update(status='resolved', actual_usd=str(actual_usd.quantize(CENT)), input_tokens=input_tokens,
-                             output_tokens=output_tokens, resolved_at=datetime.now(timezone.utc).isoformat(), **detail)
+            self._resolved(ledger['entries'][entry_id], actual_usd, input_tokens, output_tokens, detail)
             write_json(self.path, ledger)
+
+    @staticmethod
+    def _resolved(entry, actual_usd, input_tokens, output_tokens, detail) -> None:
+        if entry['status'] != 'reserved':
+            raise ValueError('Attempt already resolved')
+        if actual_usd is not None and actual_usd > Decimal(entry['reserved_usd']):
+            raise ValueError('Known usage exceeds its reservation; ledger kept at the reservation')
+        if actual_usd is None:
+            entry.update(status='usage_unknown', **detail)
+        else:
+            entry.update(status='resolved', actual_usd=str(actual_usd.quantize(CENT)), input_tokens=input_tokens,
+                         output_tokens=output_tokens, resolved_at=datetime.now(timezone.utc).isoformat(), **detail)
 
     def adopt_ceiling(self) -> dict[str, Any]:
         """Replace the stored ceiling with this instance's; entries are untouched and the previous ceiling is returned."""
+        if self.journal:
+            raise ValueError('Not available on a journal ledger')
         with self._locked():
             ledger = read_json(self.path)
             if ledger.get('version') != VERSION:
@@ -134,6 +230,8 @@ class PilotLedger:
 
         The ledger adopts this instance's ceiling; the previous one is returned so the change is recorded, never silent.
         """
+        if self.journal:
+            raise ValueError('Not available on a journal ledger')
         with self._locked():
             ledger = read_json(self.path)
             if ledger.get('version') != VERSION:

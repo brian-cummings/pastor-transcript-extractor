@@ -7,6 +7,7 @@ never opens a client. Question text, versions and batching are not changed.
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 from typing import Any, Callable, Mapping
 
 from pastor_transcript_extractor.sermon_classification import TranscriptBlock
@@ -68,15 +69,17 @@ class LedgeredClient:
         self.ledger, self.factory, self.model, self.scope = ledger, factory, model, scope
         self._adapter = None
         self.requests = 0
+        self._lock = threading.Lock()   # the block cache may send batches from several threads
 
     def assess_blocks(self, recording_context, blocks, **kwargs):
-        if self._adapter is None:
-            self._adapter = self.factory(self.model)
         packs = sorted(kwargs.get('requested_packs') or ())
         prefix = f"leaf/{self.scope}/{'+'.join(packs)}/{blocks[0].block_id}-{blocks[-1].block_id}"
-        entry = f'{prefix}/{self.ledger.entry_count(prefix + "/")}'
-        self.ledger.reserve(entry, 'leaf', JEV_REQUEST_RESERVATION, packs=packs, blocks=len(blocks), model=self.model)
-        self.requests += 1
+        with self._lock:
+            if self._adapter is None:
+                self._adapter = self.factory(self.model)
+            entry = f'{prefix}/{self.ledger.entry_count(prefix + "/")}'
+            self.ledger.reserve(entry, 'leaf', JEV_REQUEST_RESERVATION, packs=packs, blocks=len(blocks), model=self.model)
+            self.requests += 1
         try:
             answers = self._adapter.assess_blocks(recording_context, blocks, **kwargs)
         except Exception as error:

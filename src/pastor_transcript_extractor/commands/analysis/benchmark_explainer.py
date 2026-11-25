@@ -81,10 +81,11 @@ def add_pool(base_dir: Path = BASE,
 @app.command('score-added')
 def score_added(base_dir: Path = BASE,
                 ceiling_usd: str = typer.Option('2.00', '--ceiling-usd', help='Dollar ceiling for this round, enforced per request (its own ledger).'),
-                check_only: bool = typer.Option(False, '--check-only', help='Count worst-case requests for the unscored sermons; sends nothing.')):
+                check_only: bool = typer.Option(False, '--check-only', help='Count worst-case requests for the unscored sermons; sends nothing.'),
+                workers: int = typer.Option(2, '--workers', help='Jev requests in flight at once (1 to 8). Your org limit is 100k input tokens/s; one stream uses about 75k, so 2 is the useful maximum. Also settable for any pte command with PTE_JEV_WORKERS.')):
     """Jev, paid: score kept sermons that have no signals yet, in a separately capped round (one resume allowed)."""
     from ...benchmark_explainer import runner
-    _call(runner.run_score_added, base_dir, ceiling_usd=ceiling_usd, check_only=check_only, echo=typer.echo)
+    _call(runner.run_score_added, base_dir, ceiling_usd=ceiling_usd, check_only=check_only, workers=workers, echo=typer.echo)
 
 
 @app.command('nationalism-probe')
@@ -98,10 +99,11 @@ def nationalism_probe(base_dir: Path = BASE,
 @app.command('nationalism-add')
 def nationalism_add(base_dir: Path = BASE,
                     ceiling_usd: str = typer.Option('0.50', '--ceiling-usd', help='Dollar ceiling for this round, enforced per request (its own ledger).'),
-                    check_only: bool = typer.Option(False, '--check-only', help='Count routed blocks and worst-case requests; sends nothing.')):
+                    check_only: bool = typer.Option(False, '--check-only', help='Count routed blocks and worst-case requests; sends nothing.'),
+                    workers: int = typer.Option(2, '--workers', help='Jev requests in flight at once (1 to 8). Your org limit is 100k input tokens/s; one stream uses about 75k, so 2 is the useful maximum. Also settable for any pte command with PTE_JEV_WORKERS.')):
     """Jev, paid: after a passed probe, ask the Christian nationalism questions on every scored sermon's public-life blocks; writes REVIEW.md (one resume allowed)."""
     from ...benchmark_explainer import runner
-    _call(runner.run_nationalism_add, base_dir, ceiling_usd=ceiling_usd, check_only=check_only, echo=typer.echo)
+    _call(runner.run_nationalism_add, base_dir, ceiling_usd=ceiling_usd, check_only=check_only, workers=workers, echo=typer.echo)
 
 
 @app.command('nationalism-decide')

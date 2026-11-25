@@ -103,8 +103,10 @@ def census(out: Path, evaluation_root: Path, sermons: list[dict], *, seed: bool)
                 ceiling_usd=str(CEILING_USD))
 
 
-def ledger_for(out: Path, ceiling_attempts: int, *, path: Path | None = None, ceiling_usd: Decimal = CEILING_USD) -> PilotLedger:
-    return PilotLedger(path or out / 'ledger.json', ceiling_usd=ceiling_usd, ceiling_attempts=ceiling_attempts)
+def ledger_for(out: Path, ceiling_attempts: int, *, path: Path | None = None, ceiling_usd: Decimal = CEILING_USD,
+               journal: bool = False) -> PilotLedger:
+    return PilotLedger(path or out / 'ledger.json', ceiling_usd=ceiling_usd, ceiling_attempts=ceiling_attempts,
+                       journal=journal)
 
 
 def score_sermon(out: Path, sermon: Mapping[str, Any], client, failures: list, echo=print) -> dict:
@@ -146,7 +148,7 @@ def run(out: Path, evaluation_root: Path, sermons: list[dict], *, client_factory
 ADDED_DIR = 'added-rounds'
 
 
-def run_round(out: Path, evaluation_root: Path, sermons: list[dict], *, ceiling_usd: Decimal,
+def run_round(out: Path, evaluation_root: Path, sermons: list[dict], *, ceiling_usd: Decimal, workers: int = 1,
               client_factory: Callable | None = None, state: Callable[[], dict] | None = None, echo=print) -> dict:
     """A later round for added sermons, with its own plan, ledger, dollar ceiling and bounded resume under
     `<out>/added-rounds/round-<n>/`. An unfinished round is resumed (at most once) for the sermons it planned;
@@ -162,12 +164,18 @@ def run_round(out: Path, evaluation_root: Path, sermons: list[dict], *, ceiling_
     else:
         files = out / ADDED_DIR / f'round-{len(rounds) + 1}'
     files.mkdir(parents=True, exist_ok=True)
-    return _run(out, evaluation_root, sermons, files=files, ceiling_usd=ceiling_usd,
+    return _run(out, evaluation_root, sermons, files=files, ceiling_usd=ceiling_usd, workers=workers,
                 client_factory=client_factory, state=state, echo=echo)
 
 
+CHECKPOINT_EVERY = 10   # sermons between full ledger saves in a journal round
+
+
 def _run(out: Path, evaluation_root: Path, sermons: list[dict], *, files: Path, ceiling_usd: Decimal,
-         client_factory: Callable | None, state: Callable[[], dict] | None, echo) -> dict:
+         client_factory: Callable | None, state: Callable[[], dict] | None, echo, workers: int = 1) -> dict:
+    """Added rounds use the journal ledger. `workers` is how many Jev requests the shared block cache keeps in flight
+    (`jev_concurrency`); each request still reserves its worst case under one lock first, so the ceiling holds."""
+    from ..sermon_classifier_typesafe import jev_concurrency
     plan_path = files / 'score_plan.json'
     if plan_path.exists():
         plan = read_json(plan_path)
@@ -188,7 +196,18 @@ def _run(out: Path, evaluation_root: Path, sermons: list[dict], *, files: Path, 
         raise ValueError(f'The Jev run was already started {MAX_INVOCATIONS} times; unfinished sermons stay unscored (bounded retry)')
     plan['invocations'] += 1
     write_json(plan_path, plan)
-    ledger = ledger_for(out, plan['ceiling_attempts'], path=files / 'ledger.json', ceiling_usd=ceiling_usd)
+    journal = files != out    # the approved run's ledger keeps its original format
+    ledger = ledger_for(out, plan['ceiling_attempts'], path=files / 'ledger.json', ceiling_usd=ceiling_usd,
+                        journal=journal)
+    try:
+        with jev_concurrency(workers):
+            return _score_all(out, sermons, files, plan, ledger, client_factory, echo)
+    finally:
+        ledger.checkpoint()
+        ledger.close()
+
+
+def _score_all(out, sermons, files, plan, ledger, client_factory, echo) -> dict:
     factory = client_factory
     if factory is None:
         from ..recording_verifier_typesafe import TypeSafeSdkAdapter
@@ -208,6 +227,8 @@ def _run(out: Path, evaluation_root: Path, sermons: list[dict], *, files: Path, 
             write_json(target, result)
         echo(f"{number}/{len(sermons)} v{sermon['video_id']} ({sermon['pastor']}): {client.requests} requests; "
              f"ledger ${ledger.committed_usd()}")
+        if number % CHECKPOINT_EVERY == 0:
+            ledger.checkpoint()
         if exceeds_failure_rate(len(failures), max(calls, 1), FAILURE_RATE):
             write_json(files / 'score_failures.json', failures)
             raise RuntimeError(f'Stopped: {len(failures)} failed pack calls of {calls} (more than 5%); see score_failures.json')

@@ -391,3 +391,22 @@ plus five more, so that every question has at least two positives and there is o
 `REVIEW.md` lists "likely" blocks (any question at 0.7 or more) and "unclear" blocks (highest answer between 0.3
 and 0.7). Church fit keeps its leaf floor of 0.8. `peachtree-hills-v2.json` reads the six v2 questions. Outputs
 are under `nationalism-v2/`.
+
+## 17. Faster Jev rounds (Brian, 2026-11-25: "Build both")
+
+Evidence (first full score, 10,677 requests, 71 minutes): requests averaged 19,007 input tokens and 0.253 s, so one
+stream used about 75,000 input tokens per second against the organization limit of 100,000 (80 requests per second
+is not binding). The pause between requests grew with the ledger file, from 0.019 s to 0.128 s, because each request
+rewrote the whole ledger twice: about 20 of the 26 minutes outside Jev.
+- **Parallel requests for every Jev step.** `TypeSafeBlockCache.assess_packs`, which sends the batches for every pte step
+  that asks Jev, keeps up to `jev_workers()` requests in flight. The default is 1, the original order. Set it with
+  `--workers` on `score-added` and `nationalism-add` (default 2) or `PTE_JEV_WORKERS` for any pte command. Above 2,
+  the token limit binds and the TypeSafe SDK waits and retries. Self-throttling on estimated tokens was considered
+  and left out for now (Brian: "maybe the juice isn't worth the squeeze").
+- **Journal ledger** (`PilotLedger(journal=True)`, used by added rounds; the approved run's ledger and every other
+  ledger keep the original format). Each reserve or resolve appends one line to `ledger.json.journal.jsonl` and
+  `ledger.json` is saved every 10 sermons and at the end. Reading replays the journal, so an interrupted run still
+  counts every reservation. One process at a time; the dollar and attempt checks are unchanged.
+- **Worst-case requests are counted per sermon** (batches never span sermons; commit 2763b43).
+Tests: `tests/test_jev_concurrency.py` (same answers sequential and parallel, at most `workers` in flight, parallel
+requests never pass the ceiling in either ledger mode, journal replay after an interruption, one owner).
