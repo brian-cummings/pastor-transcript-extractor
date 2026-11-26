@@ -30,6 +30,12 @@
   re-applied the three ($0.0001 reclassify, $0.0046 rescore): outside-window share 0% for all three; Wamack want fit
   +1.15 to +1.07 (rank 3 to 5, not a move), drops in W4/W5/W6/W3, W1/W2 slightly up. Proposed next: a free
   short-window (<15 min) review list in the refresh report, then the top-10 refresh (~$4.60), the decision test.
+- **top10-1 (2026-11-26): no top-10 profile moved** (largest change Waters +0.17, Brantley +0.16; Tenold 8 to 15).
+  By the fixed rule the full run can wait. Cost $2.38 reclassify (72 sermons) + $0.13 rescore (fixed grid reuse).
+  Unresolved kept: 803 (Knight), 4575 (Jaldin). Short windows: 246 (Knight, a Vacation Bible School program, 8.7 min:
+  likely not a sermon under the inclusion rule) and 1284. `refresh-risk` (built `6830f2c`, Brian's option): bounds
+  0.34 want fit / 1.62 floor (the floor bound comes from Kowlessar W1 -0.78 to +0.03, 3 sermons); 18 profiles, 100
+  local-LLM sermons, realistic ~$3.50. Handed to Brian as run `risk-1`.
 
 **2026-11-26 (late night): refresh built (spec §18); pilot planned, not run.** Commits `592e7d2` (transport usage
 observer), `06454a7` (staleness guard), `e0fb989` (`refresh`), `15c00c9` (`refresh-report`), `fb59e83` (fatal Jev errors no longer become fallback
