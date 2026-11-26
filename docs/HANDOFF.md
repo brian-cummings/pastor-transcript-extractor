@@ -28,6 +28,12 @@
   rank top 10 (the same compensation defect as explainer E2); "Full Service" recordings let announcements into the
   sermon window (Wamack); none of the five has A2 coverage. Proposed next: a floor rule (each high-importance want at
   least typical) shared by church fit and explainer E2, checked by re-judging; not approved yet.
+- **Why Andrew Korp fell from #3 to #17.** He went from 6 to 11 recordings, and 6 of the 11 are now nights of one
+  evening evangelistic series ("Echoes of Love"; four share the copied title "Night 3" but are different recordings,
+  under 30% shared wording). Series nights proclaim rather than ask listeners to witness or serve: W4 +1.7 to -0.1,
+  W5 +1.6 to +0.7. The pool doubling moved "typical" too. His new A1 flag is a false positive ("Please go vote… but
+  don't put your hope in it"). Counting a series as one unit was raised; Brian is skeptical it is worth another moving
+  part, so it is not proposed. The floor rule would also exclude Korp (W3 -0.36 below typical).
 - **Sermon rule and recording-format audit.** Brian's rule: one principal speaker preaching; seminars in.
   `pte reclassify --gate-only` (report-only, question `recording-program-format-v1`, two Nouls) passed its frozen
   check set 20/20, 0/5, 0/26 and audited 2,125 accepted recordings ($0.06): 114 out, 570 review. Transcript reading
