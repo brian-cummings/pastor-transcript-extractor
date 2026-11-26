@@ -47,22 +47,35 @@ Return JSON only:
 Give one or two quotes. Copy them exactly from the block text, including its wording mistakes."""
 
 PROFILE_SYSTEM = """You write the preaching profile of one pastor for a church member reviewing candidates.
-You are given numbered summaries of his sermons and tables measured from the full corpus (his distinctive traits
-against about one hundred other preachers, and plain preaching measures). The tables are facts; use them, do not
-restate their numbers unless they help.
+You are given numbered summaries of his sermons, in recording order, and tables measured from the full corpus: his
+distinctive traits against about one hundred other preachers, plain preaching measures, and his scores on the church's
+concerns. The tables are facts; use them, and do not restate their numbers unless they help.
+Read across the sermons, not only within each one:
+- Arcs: sermons that form a series or a sequence building one argument (for example a run through a book, or topics
+  that lead from one question to the next). Say how the argument develops from sermon to sermon.
+- Positions: specific questions on which he takes a clear stance (doctrine, prophecy, ethics, church, society). State
+  the question and his stance in his terms, with the sermons where he says it. Include stances that are unusual or that
+  a church would want to know, not only common ones.
+- Where the measures and the sermons disagree: if a concern score or trait seems to contradict what the summaries
+  show, say which and offer the likely reason (for example, the measure counts explicit statements of one kind while
+  he expresses the idea another way). Do not change or argue with the numbers.
 Rules:
-- Every theme in "outlook" must cite the numbers of the sermons it rests on. A theme supported by only one sermon is
-  allowed but must say so.
+- Every theme, arc and position must cite the numbers of the sermons it rests on. One sermon is allowed but must be
+  said.
 - Describe stances with what he says; never use ideology labels (liberal, conservative, progressive, fundamentalist,
   Christian nationalist and the like).
-- If the summaries and a measured trait seem to disagree, say so plainly rather than choosing one.
 - Name concrete things an interviewer should check (claims to verify, emphases to ask about).
 Return JSON only:
 {"overview": "2 short paragraphs: who he comes across as and the idea that ties his preaching together",
  "preaching_style": "1 to 2 paragraphs: how his sermons are built and delivered, strengths and cautions",
+ "arcs": [{"title": "short heading", "text": "2 to 4 sentences on how the argument develops", "sermons": [numbers]}],
+ "positions": [{"question": "the question, briefly", "stance": "his stance in 1 to 2 sentences", "sermons": [numbers]}],
  "outlook": [{"theme": "short heading", "text": "2 to 4 sentences", "sermons": [numbers]}],
+ "measure_notes": [{"measure": "concern or trait name", "note": "how it compares with the sermons, and why"}],
  "interview_checks": ["specific things to verify or ask"],
  "bottom_line": "1 short paragraph"}"""
+
+PROFILE_PROMPT_VERSION = 'profile-v2-cross-sermon'
 
 
 def digest(value: Any) -> str:
@@ -180,24 +193,34 @@ class Caller:
             self.ledger.resolve(entry, actual_usd=None, error='usage_missing')
 
 
-def check_profile(answer: Mapping, sermon_count: int) -> tuple[dict, list[str]]:
-    """Sermon citations must exist; single-sermon themes are marked; ideology labels are flagged, not edited."""
-    warnings, outlook = [], []
-    for theme in answer.get('outlook', []):
-        cited = sorted({n for n in theme.get('sermons', []) if isinstance(n, int) and 1 <= n <= sermon_count})
-        invalid = [n for n in theme.get('sermons', []) if n not in cited]
+def _cited(items: Sequence[Mapping], name_key: str, kind: str, sermon_count: int, warnings: list[str]) -> list[dict]:
+    kept = []
+    for item in items or []:
+        raw = item.get('sermons', [])
+        cited = sorted({n for n in raw if isinstance(n, int) and 1 <= n <= sermon_count})
+        invalid = [n for n in raw if n not in cited]
         if invalid:
-            warnings.append(f"Theme \"{theme.get('theme')}\" cited sermons that do not exist: {invalid}")
+            warnings.append(f"{kind} \"{item.get(name_key)}\" cited sermons that do not exist: {invalid}")
         if not cited:
-            warnings.append(f"Theme \"{theme.get('theme')}\" cites no sermon and was left out")
+            warnings.append(f"{kind} \"{item.get(name_key)}\" cites no sermon and was left out")
             continue
-        outlook.append(dict(theme=theme.get('theme', ''), text=theme.get('text', ''), sermons=cited,
-                            single_sermon=len(cited) == 1))
-    text = json.dumps(answer, ensure_ascii=False)
-    labels = sorted({m.group(0).lower() for m in IDEOLOGY_LABELS.finditer(text)})
+        kept.append(dict(item, sermons=cited, single_sermon=len(cited) == 1))
+    return kept
+
+
+def check_profile(answer: Mapping, sermon_count: int) -> tuple[dict, list[str]]:
+    """Sermon citations must exist on every theme, arc and position; single-sermon items are marked; ideology labels
+    are flagged, not edited."""
+    warnings: list[str] = []
+    checked = dict(answer,
+                   outlook=_cited(answer.get('outlook'), 'theme', 'Theme', sermon_count, warnings),
+                   arcs=_cited(answer.get('arcs'), 'title', 'Arc', sermon_count, warnings),
+                   positions=_cited(answer.get('positions'), 'question', 'Position', sermon_count, warnings),
+                   measure_notes=[m for m in answer.get('measure_notes') or [] if m.get('measure') and m.get('note')])
+    labels = sorted({m.group(0).lower() for m in IDEOLOGY_LABELS.finditer(json.dumps(answer, ensure_ascii=False))})
     if labels:
         warnings.append(f"Ideology label(s) in the write-up despite the rule: {', '.join(labels)}")
-    return dict(answer, outlook=outlook), warnings
+    return checked, warnings
 
 
 def expected_usd(policy: ChatPolicy, messages: Sequence[Mapping], kind: str) -> Decimal:

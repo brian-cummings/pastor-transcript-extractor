@@ -69,7 +69,8 @@ def measure_rows(pastor: str, table: Mapping, scales: Mapping) -> list[dict]:
     return rows
 
 
-def tables_text(report: Mapping, measures: Sequence[Mapping]) -> str:
+def tables_text(report: Mapping, measures: Sequence[Mapping], fit_row: Mapping | None = None,
+                concerns: Mapping | None = None) -> str:
     lines = ['Distinctive and stable traits (against about 100 other preachers):']
     for row in report['explained']:
         direction = 'more' if row['z'] > 0 else 'less'
@@ -78,6 +79,14 @@ def tables_text(report: Mapping, measures: Sequence[Mapping]) -> str:
                      f"typical in {breadth.get('on_his_side', '?')}/{breadth.get('sermons', '?')} sermons)")
     lines.append('Preaching measures (his value; typical):')
     lines += [f"- {m['label']}: {m['value']}; typical {m['typical']}" for m in measures]
+    if fit_row is not None and concerns is not None:
+        lines.append(f"The church's concerns ({concerns['church']}; 0 = typical; his sermons on the want side):")
+        for c in concerns['concerns']:
+            if c['kind'] == 'want' and c['id'] in fit_row['wants']:
+                w = fit_row['wants'][c['id']]
+                score = 'n/a' if w['score'] is None else f"{w['score']:+.1f}"
+                lines.append(f"- {c['name']}: {score} ({w['breadth']['on_want_side']}/{w['breadth']['sermons']} sermons)"
+                             + (' — below the floor' if c['id'] in (fit_row.get('below_floor') or []) else ''))
     return '\n'.join(lines)
 
 
@@ -171,8 +180,8 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
             measures = measure_rows(pastor, table, scales)
             profile = None
             if summaries:
-                record = caller.call('profile', PROFILE_POLICY, profile_messages(names[pastor], summaries,
-                                                                                  tables_text(report, measures)), pastor)
+                record = caller.call('profile', PROFILE_POLICY, profile_messages(
+                    names[pastor], summaries, tables_text(report, measures, fit['pastors'][pastor], concerns)), pastor)
                 if record is not None:
                     profile, warnings = check_profile(record['answer'], len(summaries))
                     profile['warnings'], profile['usd'] = warnings, record.get('usd')
@@ -224,6 +233,17 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
     if d['report']['explained']:
         lines += ['**Distinctive and stable against about 100 other preachers (computed):**', '']
         lines += [f"- {'More' if r['z'] > 0 else 'Less'}: {explainer_render.label(r['dimension'])} (z {r['z']:+.1f})" for r in d['report']['explained']] + ['']
+    def cite(item):
+        return f" *(Sermons {', '.join(str(n) for n in item['sermons'])}{'; one sermon only' if item['single_sermon'] else ''}.)*"
+    if p.get('arcs'):
+        lines += ['# Across His Sermons', '']
+        for a in p['arcs']:
+            lines += [f"## {a['title']}", '', a['text'] + cite(a), '']
+    if p.get('positions'):
+        lines += ['# Positions He Takes', '', '| Question | His stance | Sermons |', '| --- | --- | --- |']
+        lines += [f"| {x['question'].replace('|', '/')} | {x['stance'].replace('|', '/')} | "
+                  f"{', '.join(str(n) for n in x['sermons'])}{' (one sermon)' if x['single_sermon'] else ''} |" for x in p['positions']]
+        lines.append('')
     if p.get('outlook'):
         lines += ['# Likely Theological Outlook', '']
         for t in p['outlook']:
@@ -243,6 +263,9 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
                      f"{w['breadth']['on_want_side']}/{w['breadth']['sermons']} |")
     for a, m in fit['avoids'].items():
         lines.append(f"\nAvoid {a}: {m['blocks']} matching blocks in {m['sermons']} sermons" + (' (listed for review).' if m['review'] else '.'))
+    if p.get('measure_notes'):
+        lines += ['', '**Where the measures and the sermons differ (written, not computed):**', '']
+        lines += [f"- {m['measure']}: {m['note']}" for m in p['measure_notes']]
     lines += ['', '# To Check in Interviews', '']
     lines += [f'- {x}' for x in p.get('interview_checks', [])]
     lines += [f'- Not measurable in sermons: {x}' for x in d['interview_only']] + ['']

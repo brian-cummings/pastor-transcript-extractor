@@ -28,6 +28,10 @@ class FakeTransport:
                           outlook=[dict(theme='Grace', text='Grace first.', sermons=[1, 2]),
                                    dict(theme='Prophecy', text='One sermon.', sermons=[2]),
                                    dict(theme='Bad', text='No sermon.', sermons=[9])],
+                          arcs=[dict(title='A series', text='Builds.', sermons=[1, 2])],
+                          positions=[dict(question='Secret rapture?', stance='He rejects it.', sermons=[2]),
+                                     dict(question='Ghost?', stance='None.', sermons=[])],
+                          measure_notes=[dict(measure='Christ-centered', note='Matches the sermons.')],
                           interview_checks=['Ask about mentoring.'], bottom_line='Conservative on Sabbath.')
         return di.ChatResult(content=json.dumps(answer), reasoning='r', finish_reason='stop', model=self.policy.model,
                              input_tokens=1000, output_tokens=2000, usd=self.policy.cost(1000, 2000))
@@ -94,6 +98,10 @@ class RunTests(unittest.TestCase):
             self.assertIn('2 that did not match were left out', text)        # one invented quote per sermon dropped
             self.assertIn('Rank 1 of 1', text)
             self.assertIn('Not measurable in sermons: Administration', text)
+            self.assertIn('# Across His Sermons', text)
+            self.assertIn('| Secret rapture? | He rejects it. | 2 (one sermon) |', text)
+            self.assertNotIn('| Ghost?', text)                                # a position citing no sermon is left out
+            self.assertIn('Christ-centered: Matches the sermons.', text)
 
 
 if __name__ == '__main__':
