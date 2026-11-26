@@ -1858,7 +1858,11 @@ pte identity run --all \
 ```
 
 Active provisional assignments remain outside reviewed profile membership and
-cannot become acoustic exemplars. Automatic-ready profile proposals no longer
+cannot become acoustic exemplars. They do count toward a profile's *analysis* (Brian,
+2026-11-26): `pte analysis backfill`, profile aggregates and the benchmark-explainer pool use reviewed members
+plus active machine assignments (`profile_analysis.resolve_profile_sermon_scope`). A reviewed decision wins (an
+observation reviewed into another profile, or detached from this one, is left out), and a revoked assignment drops
+out at the next backfill. Exports, exemplars and review still use reviewed membership only. Automatic-ready profile proposals no longer
 consume any routine pair-review capacity, including prospective confirmation
 and machine-validation lanes. Operators can inspect assignment state with
 `machine-assignment-status`; evidence-currency regressions are routed through

@@ -89,6 +89,63 @@ class ProfileSermonScope:
     profile_id: int
     observation_ids: tuple[int, ...]
     videos: tuple[Video, ...]
+    machine_observation_ids: tuple[int, ...] = ()   # the subset that comes from machine assignments
+
+
+# Brian, 2026-11-26: active machine assignments count toward a profile's *analysis* (backfill, profile aggregates,
+# the explainer pool), not toward reviewed membership. Acoustic exemplars, exports and review still use reviewed
+# membership only. A revoked assignment leaves the scope, so the next backfill rebuilds the profile without it.
+COUNT_MACHINE_ASSIGNMENTS_IN_ANALYSIS = True
+MACHINE_ASSIGNMENT_ANALYSIS_ACTIONS = frozenset({"activate", "confirm"})
+
+
+def machine_assigned_observation_ids(database: Database, profile_id: int) -> list[int]:
+    """Observations whose latest machine-assignment event places them in this (canonical) profile.
+
+    A reviewed decision always wins: an observation reviewed as detached from this profile, or attached to another
+    profile, is left out."""
+    with database.connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT event.observation_id, event.profile_id, event.action
+            FROM speaker_machine_assignment_events event
+            JOIN (
+                SELECT machine_evidence_id, MAX(id) AS event_id
+                FROM speaker_machine_assignment_events
+                GROUP BY machine_evidence_id
+            ) latest ON latest.event_id = event.id
+            """
+        ).fetchall()
+        reviewed = connection.execute(
+            """
+            SELECT event.observation_id, event.profile_id, event.action
+            FROM profile_observation_events event
+            JOIN (
+                SELECT profile_id, observation_id, MAX(id) AS event_id
+                FROM profile_observation_events
+                GROUP BY profile_id, observation_id
+            ) latest ON latest.event_id = event.id
+            """
+        ).fetchall()
+    attached_elsewhere: set[int] = set()
+    detached_here: set[int] = set()
+    for row in reviewed:
+        owner = database.resolve_speaker_profile_id(int(row["profile_id"]))
+        if row["action"] == "attach" and owner != profile_id:
+            attached_elsewhere.add(int(row["observation_id"]))
+        elif row["action"] == "detach" and owner == profile_id:
+            detached_here.add(int(row["observation_id"]))
+    chosen: set[int] = set()
+    for row in rows:
+        observation_id = int(row["observation_id"])
+        if row["action"] not in MACHINE_ASSIGNMENT_ANALYSIS_ACTIONS:
+            continue
+        if database.resolve_speaker_profile_id(int(row["profile_id"])) != profile_id:
+            continue
+        if observation_id in attached_elsewhere or observation_id in detached_here:
+            continue
+        chosen.add(observation_id)
+    return sorted(chosen)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,9 +231,13 @@ def resolve_profile_sermon_scope(
     if database.get_speaker_profile(profile_id) is None:
         raise ValueError(f"Unknown speaker profile: {profile_id}")
     resolved_profile_id = database.resolve_speaker_profile_id(profile_id)
-    observation_ids = tuple(
-        database.list_effective_observation_ids_for_profile(resolved_profile_id)
+    reviewed_ids = database.list_effective_observation_ids_for_profile(resolved_profile_id)
+    machine_ids = (
+        [i for i in machine_assigned_observation_ids(database, resolved_profile_id) if i not in set(reviewed_ids)]
+        if COUNT_MACHINE_ASSIGNMENTS_IN_ANALYSIS
+        else []
     )
+    observation_ids = tuple(sorted({*reviewed_ids, *machine_ids}))
     observations = [
         observation
         for observation_id in observation_ids
@@ -188,13 +249,14 @@ def resolve_profile_sermon_scope(
     )
     if not videos:
         raise ValueError(
-            f"Speaker profile {resolved_profile_id} has no effectively attached sermon observations."
+            f"Speaker profile {resolved_profile_id} has no effectively attached or machine-assigned sermon observations."
         )
     return ProfileSermonScope(
         requested_profile_id=profile_id,
         profile_id=resolved_profile_id,
         observation_ids=observation_ids,
         videos=videos,
+        machine_observation_ids=tuple(machine_ids),
     )
 
 
