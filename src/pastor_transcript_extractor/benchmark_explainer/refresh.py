@@ -37,10 +37,19 @@ RESCORE_USD_PER_SERMON = Decimal('0.025')
 ATTEMPTS_PER_SERMON = 400
 MAX_INVOCATIONS = 2
 KEPT_STATUSES = frozenset({'accepted_sermon', 'review_required'})
-# Production's message when the Jev first pass finds no sermon to keep and there is no local LLM to fall back to
-# (`extraction.reclassify_video`). Brian, 2026-11-26: such a recording leaves the pool (outcome `no_jev_sermon`).
+# Production's message when the Jev first pass produces no sermon window and there is no local LLM to fall back to
+# (`extraction.reclassify_video`). It covers two different cases (pilot-1, 2026-11-26): the gate says the recording
+# is not a sermon (4190, a mission report), or Jev finds a sermon but cannot settle its boundaries (895, Phil Mills:
+# 54 of 83 blocks principal sermon, gate 0.91 sermon). Only the first leaves the pool (`no_jev_sermon`); the second
+# keeps its old classification and scores (`jev_unresolved`). Brian: "make sure it's not overly conservative".
 NO_JEV_SERMON = 'No semantic classifier produced a sermon candidate'
+NON_SERMON_GATE_CHOICES = frozenset({'other_non_sermon_event', 'funeral_or_memorial', 'music_or_concert',
+                                     'religious_education_or_bible_class'})
 DROPPED_OUTCOMES = frozenset({'dropped', 'no_jev_sermon'})
+
+
+def gate_says_not_a_sermon(gate: Mapping[str, Any] | None) -> bool:
+    return bool(gate) and gate.get('choice') in NON_SERMON_GATE_CHOICES
 
 
 def is_no_jev_sermon(error: BaseException | str) -> bool:
@@ -165,6 +174,36 @@ def archive(folder: Path, out: Path, sermon: Mapping[str, Any], measured: Mappin
                                               had_signals=signals.exists()))
 
 
+def recheck(out: Path, name: str, *, undrop: Callable[[list[int]], None], echo=print) -> dict:
+    """Free: re-apply the current no-window rule to a run's saved rows (no Jev request). A recording dropped as
+    `no_jev_sermon` whose gate did not say "not a sermon" returns to the pool with its archived scores."""
+    folder = out / REFRESH_DIR / name
+    rows_path = folder / 'rows.json'
+    if not rows_path.exists():
+        raise ValueError(f'No rows for {name}')
+    rows = read_json(rows_path)
+    returned = []
+    for key, row in sorted(rows.items(), key=lambda kv: int(kv[0])):
+        if row['outcome'] != 'no_jev_sermon' or gate_says_not_a_sermon(row.get('gate')):
+            continue
+        signals, archived = out / 'signals' / f'v{key}.json', folder / 'archive' / f'v{key}' / 'signals.json'
+        if not signals.exists() and archived.exists():
+            shutil.copy2(archived, signals)
+        undrop([int(key)])
+        rows[key] = dict(row, outcome='jev_unresolved', rechecked_from='no_jev_sermon')
+        returned.append(int(key))
+        echo(f'v{key}: back in the pool with its old classification and scores (gate {(row.get("gate") or {}).get("choice")})')
+    write_json(rows_path, rows)
+    result_path = folder / 'result.json'
+    if result_path.exists():
+        result = read_json(result_path)
+        result['no_jev_sermon_dropped'] = sorted(int(k) for k, r in rows.items() if r['outcome'] == 'no_jev_sermon')
+        result['jev_unresolved_kept'] = sorted(int(k) for k, r in rows.items() if r['outcome'] == 'jev_unresolved')
+        write_json(result_path, result)
+    return dict(run=name, returned_to_pool=returned,
+                still_dropped=sorted(int(k) for k, r in rows.items() if r['outcome'] in DROPPED_OUTCOMES))
+
+
 def restore(folder: Path, sermon: Mapping[str, Any]) -> None:
     """Put the archived extraction and classification audit file back (the signals and measures were not touched yet)."""
     target = folder / 'archive' / f"v{sermon['video_id']}"
@@ -217,11 +256,15 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
     observer = LedgerObserver(ledger)
 
     def no_jev_sermon(sermon: Mapping[str, Any], before: dict, error: str) -> dict:
-        """Jev found no sermon: drop the recording from the pool and remove its old scores (archived); files stay."""
-        drop([sermon['video_id']])
-        (out / 'signals' / f"v{sermon['video_id']}.json").unlink(missing_ok=True)
-        return dict(video_id=sermon['video_id'], pastor=sermon['pastor'], before=before, outcome='no_jev_sermon',
-                    error=error, gate=latest_gate(sermon['extraction_path']), ledger_usd=str(ledger.committed_usd()))
+        """No Jev window: drop the recording only when the gate says it is not a sermon; files stay either way."""
+        gate = latest_gate(sermon['extraction_path'])
+        row = dict(video_id=sermon['video_id'], pastor=sermon['pastor'], before=before, error=error, gate=gate,
+                   ledger_usd=str(ledger.committed_usd()))
+        if gate_says_not_a_sermon(gate):
+            drop([sermon['video_id']])
+            (out / 'signals' / f"v{sermon['video_id']}.json").unlink(missing_ok=True)
+            return row | dict(outcome='no_jev_sermon')
+        return row | dict(outcome='jev_unresolved')
 
     by_id = {str(s['video_id']): s for s in planned}
     for key, row in list(rows.items()):   # rows recorded as failures before this outcome existed
@@ -250,8 +293,8 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
                     if is_no_jev_sermon(error):
                         rows[key] = no_jev_sermon(sermon, before, f'{type(error).__name__}: {error}')
                         write_json(rows_path, rows)
-                        echo(f"{number}/{len(planned)} v{key} ({sermon['pastor']}): no Jev sermon; dropped from the pool; "
-                             f"ledger ${ledger.committed_usd()}")
+                        echo(f"{number}/{len(planned)} v{key} ({sermon['pastor']}): no Jev window; "
+                             f"{rows[key]['outcome']}; ledger ${ledger.committed_usd()}")
                         continue
                     rows[key] = dict(video_id=sermon['video_id'], pastor=sermon['pastor'], before=before,
                                      outcome='failed', error=f'{type(error).__name__}: {str(error)[:200]}')
@@ -294,6 +337,7 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
     result = dict(run=name, planned=len(planned), finished=len(rows), failed=sum(r['outcome'] == 'failed' for r in rows.values()),
                   dropped=sorted(r['video_id'] for r in done if r['outcome'] == 'dropped'),
                   no_jev_sermon_dropped=sorted(r['video_id'] for r in done if r['outcome'] == 'no_jev_sermon'),
+                  jev_unresolved_kept=sorted(r['video_id'] for r in done if r['outcome'] == 'jev_unresolved'),
                   to_rescore=sorted(r['video_id'] for r in done if r['outcome'] == 'stale'),
                   unchanged=sorted(r['video_id'] for r in done if r['outcome'] == 'unchanged'),
                   jev_abstained_restored=sorted(r['video_id'] for r in done if r['outcome'] == 'jev_abstained'),
@@ -359,11 +403,12 @@ def _fmt(value, digits=2):
 
 
 def _status_cell(row: Mapping) -> str:
-    if row['outcome'] == 'no_jev_sermon':
+    if row['outcome'] in ('no_jev_sermon', 'jev_unresolved'):
         gate = row.get('gate') or {}
         probabilities = gate.get('probabilities') or {}
         top = ', '.join(f'{k} {v:.2f}' for k, v in sorted(probabilities.items(), key=lambda kv: -kv[1])[:2])
-        return f"no Jev sermon; gate {gate.get('choice') or '?'} ({top})"
+        kept = 'kept with old classification' if row['outcome'] == 'jev_unresolved' else 'dropped'
+        return f"no Jev window ({kept}); gate {gate.get('choice') or '?'} ({top})"
     return (row.get('after') or {}).get('status') or row.get('error', '')
 
 

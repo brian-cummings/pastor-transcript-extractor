@@ -485,7 +485,12 @@ Reclassifying with the Jev-first classifier fixes the source; a full run is abou
    a sermon candidate" (there is no fallback without the local LLM); refresh records `no_jev_sermon`, drops the
    recording from the pool and removes its scores (archived), leaving its files unchanged (Brian, 2026-11-26, after
    pilot-1's first invocation hit this on 1502, a 2.6-hour livestream, and 4190, the mission report). Rows recorded as
-   failures with that message are converted on resume without a new request. Not undone: the neutral speaker evidence reclassification records in the database.
+   failures with that message are converted on resume without a new request. **Narrowed after the pilot**
+   (Brian: "make sure it's not overly conservative"): that message also appears when Jev finds a sermon but cannot
+   settle its boundaries (895 Phil Mills: 54 of 83 blocks principal sermon, gate 0.91 sermon; Wamack 455, 1275,
+   1278, 1284: gate 0.60-1.00 sermon; boundary selection "no clear boundary"). A recording now leaves the pool only
+   when the gate's top choice is a non-sermon kind; otherwise it is `jev_unresolved` and keeps its old classification
+   and scores. `refresh-recheck --run NAME` (free) re-applies the rule to saved rows. Not undone: the neutral speaker evidence reclassification records in the database.
 3. `score-added --ceiling-usd X` rescores the sermons left without signals (existing round, own ledger).
 4. `refresh-report --run NAME --concerns <json>` (free): church fit before (archived signals and measures, dropped
    sermons restored) and after, per refreshed profile, plus each recording's window and outside share before and after.

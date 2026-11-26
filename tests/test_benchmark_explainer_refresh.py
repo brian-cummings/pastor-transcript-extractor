@@ -174,7 +174,12 @@ class RefreshTests(unittest.TestCase):
             self._reclassify(video_id)
         return reclassify
 
-    def test_no_jev_sermon_drops_the_recording_and_keeps_its_files(self):
+    def _gate(self, video, choice):
+        folder = Path(self.sermons[video - 1]['extraction_path']).parent / 'inference-cache' / 'typesafe-first' / 'jev-1.13.0' / 'recording-gates'
+        write(folder / 'g.json', {'answer': {'choice': choice, 'probabilities': {choice: 0.62, 'unclear': 0.3}}})
+
+    def test_no_window_and_a_non_sermon_gate_drops_the_recording_and_keeps_its_files(self):
+        self._gate(2, 'other_non_sermon_event')
         self._run(check_only=True)
         result = self._run(reclassify=self._no_sermon_for(2))
         self.assertEqual(result['no_jev_sermon_dropped'], [2])
@@ -184,7 +189,17 @@ class RefreshTests(unittest.TestCase):
         self.assertTrue((self.out / 'refresh' / 'pilot-1' / 'archive' / 'v2' / 'signals.json').exists())
         self.assertEqual(json.loads(Path(self.sermons[1]['extraction_path']).read_text()), self.now[2])
 
-    def test_a_resume_turns_earlier_no_sermon_failures_into_drops_without_asking_again(self):
+    def test_no_window_on_a_sermon_keeps_it_with_its_old_classification_and_scores(self):
+        self._gate(2, 'target_worship_service_or_sermon')
+        self._run(check_only=True)
+        result = self._run(reclassify=self._no_sermon_for(2))
+        self.assertEqual(result['jev_unresolved_kept'], [2])
+        self.assertEqual(self.dropped, [3])
+        self.assertTrue((self.out / 'signals' / 'v2.json').exists())
+        self.assertEqual(json.loads(Path(self.sermons[1]['extraction_path']).read_text()), self.now[2])
+
+    def test_a_resume_turns_earlier_no_sermon_failures_into_outcomes_without_asking_again(self):
+        self._gate(2, 'other_non_sermon_event')
         self._run(check_only=True)
         rows = self.out / 'refresh' / 'pilot-1' / 'rows.json'
         before = refresh.summary_of(self.now[2])
@@ -194,7 +209,22 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(self.reclassified, [1, 3])
         self.assertEqual(result['no_jev_sermon_dropped'], [2])
         self.assertIn(2, self.dropped)
-        self.assertFalse((self.out / 'signals' / 'v2.json').exists())
+
+    def test_recheck_returns_wrongly_dropped_sermons_with_their_scores(self):
+        self._run(check_only=True)
+        self._run(reclassify=self._no_sermon_for(1, 2))
+        rows_path = self.out / 'refresh' / 'pilot-1' / 'rows.json'
+        rows = json.loads(rows_path.read_text())
+        rows['1'].update(outcome='no_jev_sermon', gate={'choice': 'target_worship_service_or_sermon'})   # old rule
+        rows['2'].update(outcome='no_jev_sermon', gate={'choice': 'other_non_sermon_event'})
+        rows_path.write_text(json.dumps(rows))
+        (self.out / 'signals' / 'v1.json').unlink()
+        undropped = []
+        result = refresh.recheck(self.out, 'pilot-1', undrop=undropped.extend, echo=lambda *_: None)
+        self.assertEqual(result['returned_to_pool'], [1])
+        self.assertEqual(undropped, [1])
+        self.assertEqual(json.loads((self.out / 'signals' / 'v1.json').read_text()), signals_for(self.now[1], 1))
+        self.assertIn(2, result['still_dropped'])
 
     def test_a_resume_skips_finished_sermons(self):
         self._run(check_only=True)

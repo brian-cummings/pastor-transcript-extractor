@@ -366,6 +366,23 @@ def run_refresh(base_dir: Path, *, run: str, profile_ids: list[int], video_ids: 
                            echo=echo)
 
 
+def sermon_undrop(base_dir: Path, video_ids: list[int]) -> None:
+    """Remove a pool recording's `drop` decision (used by refresh-recheck)."""
+    out, _, _ = _paths(base_dir)
+    path = out / 'sermon_decisions.json'
+    decisions = read_json(path) if path.exists() else {}
+    for video in video_ids:
+        if decisions.get(str(video)) == 'drop':
+            del decisions[str(video)]
+    write_json(path, decisions)
+
+
+def run_refresh_recheck(base_dir: Path, *, run: str, echo=print) -> dict:
+    from . import refresh
+    out, _, _ = _paths(base_dir)
+    return refresh.recheck(out, run, undrop=lambda ids: sermon_undrop(base_dir, ids), echo=echo)
+
+
 def refresh_report(base_dir: Path, *, run: str, concerns_path: Path) -> Path:
     """Free: church fit before (archived scores) and after (current) for the run's profiles, and its recordings."""
     from ..church_fit import reading

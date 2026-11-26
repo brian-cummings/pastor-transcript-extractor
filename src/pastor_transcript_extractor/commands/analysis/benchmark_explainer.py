@@ -102,6 +102,14 @@ def refresh(base_dir: Path = BASE,
           check_only=check_only, workers=workers, echo=typer.echo)
 
 
+@app.command('refresh-recheck')
+def refresh_recheck(base_dir: Path = BASE,
+                    run: str = typer.Option(..., '--run', help='The refresh run whose saved outcomes to re-check.')):
+    """Free: re-apply the no-window rule to a run's saved outcomes; recordings Jev called a sermon return to the pool with their old scores."""
+    from ...benchmark_explainer import runner
+    _call(runner.run_refresh_recheck, base_dir, run=run, echo=typer.echo)
+
+
 @app.command('refresh-report')
 def refresh_report(base_dir: Path = BASE,
                    run: str = typer.Option(..., '--run', help='The refresh run to report on.'),
