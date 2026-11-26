@@ -20,6 +20,11 @@ entries (review each row's source first; "unknown" start dates are not marked wi
   Collegedale since at least 2020 (administrative/associate pastor); Michael, Waters, Wamack, Paige, Hall, Tenold
   unknown (page dates are not appointment dates); Smith (#12) identity not verified. The eligible top 10 now runs to
   #13 (Korp); refresh-risk still uses the full ranking (cutoff Knight +0.76), so it does not yet reflect eligibility.
+- **Vyhmeister (Brian asked where he lands):** not ranked: profile 5 is `unprofiled` (no voice-attributed
+  recordings; backfill dry run skips him). Same shape as Gibson/Asscherick, so added to `BENCHMARK_PASTORS` as b5
+  (`b4dc6ce`): 31 of 66 extracted Apison recordings have a sermon window (mostly 2022-2023; 2026 uploads are events).
+  Handed: `add-sermons` (free) then `sermon-review` (flagged only). Next: refresh his local-LLM recordings by
+  `--video-id` (~$1), `score-added`, `church-fit`. Current church and tenure unknown.
 
 **2026-11-26 (late night, later): pilot-1 ran and FAILED its review; refresh-report read; top-10 refresh on hold.**
 - **Runs.** Reclassify $0.547 (two invocations). Outcomes: 11 rescored (`stale`), 1420 graduation `dropped`, 4190
