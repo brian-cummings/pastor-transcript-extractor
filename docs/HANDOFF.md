@@ -1,5 +1,11 @@
 # Current agent handoff
 
+**2026-11-26 (late night): refresh built (spec §18); pilot planned, not run.** Commits `592e7d2` (transport usage
+observer), `06454a7` (staleness guard), `e0fb989` (`refresh`), `15c00c9` (`refresh-report`). `pilot-1` plan written
+(19 sermons, ceiling $1.00). Brian runs: refresh, `score-added`, `refresh-report`; then the assistant reads the windows
+against the pilot pass criteria. Untested against live services: the production reclassifier also builds the local
+Ollama client, as `pte reclassify` does; if the Jev-first path needs it, start Ollama before the run.
+
 **2026-11-26 (night): reclassification scoping — costs, gaps found in code, nothing run or built.**
 - **Pool by classifier.** 864 explainer pool sermons: 683 local-LLM (`gemma3:4b`), 181 Jev. Full reclassify + rescore
   of the 683 is about $40 (reclassify about $0.033 each, rescore about $0.025 each; the nationalism pack is inside the

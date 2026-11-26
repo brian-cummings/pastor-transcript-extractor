@@ -457,3 +457,44 @@ a Christian nation") as a concrete "no". Its sample check uses v2's 22 passages 
 passages, all of which must not count; two of them are critical. The pass mark is unchanged. If it fails, the failure
 is reported and the question is not reworded again to pass. The `opponents_enemies_of_god` drift stays below church
 fit's floor and is not changed.
+
+## 18. Refreshing local-LLM sermons (Brian, 2026-11-26: "yes, start step 1")
+
+**Why.** Explainer blocks are the final-pass blocks labelled `sermon`; on local-LLM (`gemma3:4b`) classifications
+about 14% of scored words lie outside the sermon window (handoff, 2026-11-26). Of 864 pool sermons, 683 are local-LLM.
+Reclassifying with the Jev-first classifier fixes the source; a full run is about $40.
+
+**Commands** (`pte analysis benchmark-explainer ...`):
+1. `refresh --run NAME (--profile-id N | --video-id N)... --ceiling-usd X --check-only` (free): selects the kept
+   explainer sermons of those canonical profiles plus those videos, keeps only local-LLM ones, writes
+   `refresh/NAME/plan.json` with an estimate ($0.033 to reclassify, $0.025 to rescore, per sermon) and a suggested
+   ceiling.
+2. The same command without `--check-only` (Jev, paid): must match the plan; runs at most twice (one resume);
+   refuses uncommitted source. Per sermon it first archives `proposed.json`, `llm-classification-v1.json`, the signals
+   and the free measures to `refresh/NAME/archive/v<id>/`, then runs the production reclassification (the same call as
+   `pte reclassify --video-id`, TypeSafe recording verifier). Every Jev request is reserved in `refresh/NAME/ledger.json`
+   through the transport's usage observer; a refused reservation trips the fatal stop, so no caller saves it as an
+   answer. Afterwards: a recording whose status is not `accepted_sermon`/`review_required`, or that has no window or
+   no sermon blocks, is dropped (`sermon_decisions.json`) and its signals removed; a sermon whose blocks changed has
+   its signals removed; free measures are recomputed.
+3. `score-added --ceiling-usd X` rescores the sermons left without signals (existing round, own ledger).
+4. `refresh-report --run NAME --concerns <json>` (free): church fit before (archived signals and measures, dropped
+   sermons restored) and after, per refreshed profile, plus each recording's window and outside share before and after.
+   It also checks that the rebuilt "before" reproduces the saved church-fit ranks (it did for v4 on 2026-11-26: 101 of
+   101).
+
+**Staleness guard.** Explain, church fit and every reader of `_loaded` refuse when a kept sermon's saved signals were
+scored from blocks it no longer has (compared by position, id, seconds and text; 0 stale on 2026-11-26, 6 s for the
+pool).
+
+**Rule fixed before any refresh ran.** A refreshed profile "moved" when its want fit changes by more than 0.2 or it
+crosses a floor. Any move in the top-10 refresh means the leak drives the ranking and the full reclassification is
+justified; none means the full run can wait for question-level reuse (§15). Ranks after a partial refresh are
+provisional because other pastors still carry local-LLM scores.
+
+**Pilot (`pilot-1`, planned 2026-11-26).** The 10 recordings with the highest outside-window share (1284, 1502, 895,
+4190, 1643, 455, 1420, 645, 498, 1032) plus Wamack's (profile 181): 19 sermons, estimate $0.63 to reclassify and
+$0.48 to rescore, ceiling $1.00. Pass (handoff): 1420 (graduation) and 4190 (mission report) are dropped; 895 (Phil
+Mills) covers his Genesis preaching from about minute 10 to 25; Wamack's windows exclude the service segments and keep
+his preaching; 1643 (Henry Johnson) keeps its start and excludes the Q&A. A failure is reported; the classifier is not
+tuned to pass.
