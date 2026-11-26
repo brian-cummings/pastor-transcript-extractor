@@ -18,7 +18,7 @@ class FakeTransport:
         self.calls.append(self.policy.reasoning_effort)
         if self.policy is dossier.SUMMARY_POLICY:
             user = messages[1]['content']
-            block_text = user.split('[block 0 at 0:00]\n', 1)[1].split('\n', 1)[0]
+            block_text = user.split('[block 0 at 0:00 |', 1)[1].split('\n', 1)[1].split('\n', 1)[0]
             quote = ' '.join(block_text.split()[:8])
             answer = dict(main_point='Grace comes first.', summary='He explains grace.', key_points=['grace'],
                           quotes=[dict(block=0, text=quote), dict(block=0, text='words that were never said in this sermon')],

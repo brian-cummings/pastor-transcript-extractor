@@ -30,7 +30,7 @@ def reference_summaries(markdown_path: Path) -> dict[str, dict]:
     """YouTube id -> {'heading', 'text'} from a summary document laid out like Brian's Henry Johnson file."""
     text = markdown_path.read_text(encoding='utf-8')
     found = {}
-    for section in re.split(r'\n(?=## )', text):
+    for section in re.split(r'\n(?=#{1,2} )', text):   # a section ends at the next heading of either level
         match = re.search(r'watch\?v=([\w-]{11})', section)
         if not match or not section.startswith('## '):
             continue
@@ -247,8 +247,8 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
     sent = sum(s['input_stats']['words_sent'] for s in d['summaries'])
     total = sum(s['input_stats']['words'] for s in d['summaries'])
     lines += ['# Method and Limits', '',
-              f"- {len(d['summaries'])} sermons summarized from their saved block outline plus {sent:,} of {total:,} words of "
-              'selected text (salvation, appeal and public-life blocks, each topic\'s strongest block, the opening and closing).',
+              f"- {len(d['summaries'])} sermons summarized from their full text ({total:,} words) in saved blocks, each headed by "
+              'the topics, salvation themes, appeals, sources and style the analysis found in it.',
               f"- Quotes are checked word for word against the transcript; {d['dropped_quotes']} that did not match were left out.",
               '- Fit numbers, distinctive traits and preaching measures are computed from the full corpus, not written by the model.',
               '- The Christian nationalism concern (A2) is measured only for sermons added before 2026-11-25.',

@@ -1,8 +1,8 @@
 """Pastor dossier for an outside reviewer (`pte analysis dossier`; modelled on Brian's Henry Johnson summary).
 
 Two paid stages through `deepinfra_transport`, then free checks and rendering:
-1. One summary per sermon, from that sermon's saved block outline and selected text (`sermon_input`), reasoning
-   effort low. Cached by request, so reruns and other churches reuse it.
+1. One summary per sermon, from its full text in saved blocks, each headed by the saved analysis (`sermon_input`),
+   reasoning effort low. Cached by request, so reruns and other churches reuse it.
 2. One write-up per pastor, from his sermon summaries and code-made measurement tables, reasoning effort high.
 3. Code checks: each quote must appear word for word in the text that was sent (failures are dropped and counted);
    every sermon a theme cites must exist; a theme resting on one sermon is marked; ideology labels are flagged.
@@ -33,9 +33,9 @@ IDEOLOGY_LABELS = re.compile(r'\b(liberal|conservative|progressive|fundamentalis
                              r'left[- ]wing|christian nationalist|woke|traditionalist|modernist)\b', re.I)
 
 SUMMARY_SYSTEM = """You summarize one sermon for a church member reviewing pastoral candidates.
-You are given the sermon's metadata, an outline of every part of the sermon (timestamped blocks with the topics,
-salvation themes, appeals to listeners, sources and style an earlier analysis found), and the full text of the blocks
-that carry its substance. Other blocks appear only in the outline.
+You are given the sermon's metadata and its full text in timestamped blocks. Each block is headed by what an earlier
+analysis found in it (topics, salvation themes, appeals to listeners, sources and style); use those headings as a map
+of the sermon, and the text itself for what he actually says.
 Write plainly and fairly. Describe what the preacher argues and urges, in his own terms; do not evaluate him, do not
 apply theological or political labels, and do not add anything the material does not support.
 Return JSON only:
@@ -90,9 +90,8 @@ def verify_quotes(quotes: Sequence[Mapping], excerpts: Sequence[Mapping]) -> tup
 
 
 def summary_messages(sermon: Mapping, built: Mapping) -> list[dict]:
-    excerpts = '\n\n'.join(f"[block {e['ordinal']} at {e['clock']}]\n{e['text']}" for e in built['excerpts'])
-    user = (f"Sermon: {sermon['title']}\nPreacher: {sermon['pastor_name']}\n\nOutline of every block:\n"
-            + '\n'.join(built['outline']) + f"\n\nFull text of the marked blocks:\n\n{excerpts}")
+    blocks = '\n\n'.join(f"[block {e['ordinal']} at {e['clock']} | {e['labels']}]\n{e['text']}" for e in built['excerpts'])
+    user = f"Sermon: {sermon['title']}\nPreacher: {sermon['pastor_name']}\n\nThe sermon, block by block:\n\n{blocks}"
     return [dict(role='system', content=SUMMARY_SYSTEM), dict(role='user', content=user)]
 
 
