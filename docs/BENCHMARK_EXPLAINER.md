@@ -548,6 +548,12 @@ Acceptance check, fixed before the replay: `refresh-replay --run pilot-1 --expec
 --expect-resolved 1278 --expect-unresolved 895 --expect-unresolved 1502` (free; every request refused): the three resolve, the two stay low, and the 11 accepted
 pilot windows are unchanged within 1 s. 1284 is reported only.
 
+### 18.2a Caption dropouts do not split a stretch (Brian, 2026-11-26: "Add the 45 second fix")
+
+Locator v14 (`typesafe-local-boundary-map-v14-silent-gap`). In 4575 (Mauricio Jaldin) one sermon (53.5-87.5 min) had two 30-second stretches with no caption block at all; the 1-second split rule cut it into pieces that competed with each other (ratio 0.98) and Jev gave no window. Fine stretches now stay joined across up to 45 seconds with no block (`MAX_FINE_SILENT_GAP_SECONDS`), shorter than an uncaptioned hymn. Any block in between, of whatever label, still ends a stretch. Coarse stretches keep 1 second because their scores are part of the saved fine-block request state.
+
+Acceptance (free): `refresh-replay` on pilot-1, top10-1 and risk-1. 4575 resolves to about 53.5-87.5 min, pilot-1 expectations unchanged, every accepted window unchanged, 0 requests.
+
 ### 18.3 Refresh only who could reach the top (Brian, 2026-11-26)
 
 Instead of the full reclassification, refresh the profiles whose leak could carry them into the top N.

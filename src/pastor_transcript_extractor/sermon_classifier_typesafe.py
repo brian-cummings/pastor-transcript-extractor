@@ -69,7 +69,7 @@ QUESTION_SET_VERSION = "sermon-classifier-typesafe-questions-v4-local-role-conte
 RECORDING_GATE_VERSION = "typesafe-recording-gate-v1"
 BLOCK_BUILDER_VERSION = "typesafe-normalized-component-bounded-boundaries-v6"
 COARSE_DISCOVERY_VERSION = "typesafe-batched-recording-aware-role-map-v2"
-FINE_COMPONENT_VERSION = "typesafe-local-boundary-map-v13-sermon-minutes"
+FINE_COMPONENT_VERSION = "typesafe-local-boundary-map-v14-silent-gap"
 BOUNDARY_SELECTION_VERSION = (
     "typesafe-segment-boundary-selection-v6-component-bounded"
 )
@@ -115,6 +115,10 @@ ROLE_CONTEXT_MAX_CHARS_PER_BLOCK = 400
 MAX_SPARSE_CLOSING_PRAYER_GAP_BLOCKS = 3
 MAX_SPARSE_CLOSING_PRAYER_GAP_SECONDS = 180.0
 STRONG_NONSERMON_SEPARATOR_PROBABILITY = 0.8
+# Fine stretches: a stretch of time with no caption block at all (captions dropped out) up to this long does not
+# end a stretch; any block in between still does. Shorter than an uncaptioned hymn. Coarse stretches keep 1 s
+# because their scores are part of the saved fine-block request state.
+MAX_FINE_SILENT_GAP_SECONDS = 45.0
 ROLE_PACK = "role"
 TREATMENT_PACK = "homiletic-treatment"
 TOPIC_PACK = TOPIC_PACK_VERSION
@@ -1540,6 +1544,7 @@ def _candidate_components_with_recovery(
     answers: Mapping[int, TypeSafeBlockAnswer],
     *,
     threshold: float,
+    max_silent_gap_seconds: float = 1.0,
 ) -> tuple[list[list[TranscriptBlock]], set[int]]:
     components: list[list[TranscriptBlock]] = []
     current: list[TranscriptBlock] = []
@@ -1624,7 +1629,7 @@ def _candidate_components_with_recovery(
                 recovered_ids.add(blocks[gap_position].block_id)
 
     for position, block in enumerate(blocks):
-        if current and block.start_seconds - current[-1].end_seconds > 1.0:
+        if current and block.start_seconds - current[-1].end_seconds > max_silent_gap_seconds:
             components.append(current)
             current = []
         if supported[position]:
@@ -2285,7 +2290,7 @@ class TypeSafeFirstPassSermonClassifier:
             progress("typesafe-boundary", len(fine_blocks), len(fine_blocks))
 
         fine_components, sparse_gap_recovered_ids = _candidate_components_with_recovery(
-            fine_blocks, fine_answers, threshold=0.66
+            fine_blocks, fine_answers, threshold=0.66, max_silent_gap_seconds=MAX_FINE_SILENT_GAP_SECONDS
         )
         if not fine_components:
             return self._empty_result(

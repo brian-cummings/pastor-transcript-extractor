@@ -2162,3 +2162,42 @@ class SermonMinutesTests(unittest.TestCase):
         self.assertGreaterEqual(_component_score(talk, answers) / _component_score(sermon, answers), 0.75)  # old rule
         self.assertAlmostEqual(_sermon_minutes(sermon, answers), 16 * 0.98)
         self.assertLess(_sermon_minutes(talk, answers) / _sermon_minutes(sermon, answers), 0.45)
+
+
+class SilentGapTests(unittest.TestCase):
+    """v14 (4575): 30 s with no caption block does not split one sermon; a longer silence or any block does."""
+
+    @staticmethod
+    def run_with_gap(gap_seconds: float, *, block_in_gap: bool = False):
+        from pastor_transcript_extractor.sermon_classification import TranscriptBlock
+        from pastor_transcript_extractor.sermon_classifier_typesafe import (
+            MAX_FINE_SILENT_GAP_SECONDS, TypeSafeBlockAnswer, _candidate_components_with_recovery)
+        sermon = TypeSafeBlockAnswer('principal_sermon', {'principal_sermon': 0.98}, 0.9, 'jev')
+        hymn = TypeSafeBlockAnswer('music_or_song', {'music_or_song': 0.98}, 0.9, 'jev')
+        blocks = [TranscriptBlock(i, [i], 60.0 * i, 60.0 * (i + 1), 'text') for i in range(3)]
+        answers = {b.block_id: sermon for b in blocks}
+        start = 180.0
+        if block_in_gap:
+            blocks.append(TranscriptBlock(3, [3], start, start + gap_seconds, 'song'))
+            answers[3] = hymn
+            start += gap_seconds
+        else:
+            start += gap_seconds
+        for i in range(4, 7):
+            blocks.append(TranscriptBlock(i, [i], start, start + 60.0, 'text'))
+            answers[i] = sermon
+            start += 60.0
+        fine, _ = _candidate_components_with_recovery(
+            blocks, answers, threshold=0.66, max_silent_gap_seconds=MAX_FINE_SILENT_GAP_SECONDS)
+        coarse, _ = _candidate_components_with_recovery(blocks, answers, threshold=0.66)
+        return len(fine), len(coarse)
+
+    def test_a_thirty_second_caption_dropout_keeps_one_stretch(self):
+        self.assertEqual(self.run_with_gap(30.0), (1, 2))  # coarse keeps the 1 s rule
+
+    def test_a_longer_silence_still_splits(self):
+        self.assertEqual(self.run_with_gap(90.0)[0], 2)
+
+    def test_a_block_in_between_still_splits(self):
+        self.assertEqual(self.run_with_gap(30.0, block_in_gap=True)[0], 2)
+
