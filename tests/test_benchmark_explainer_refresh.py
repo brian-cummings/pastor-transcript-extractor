@@ -410,13 +410,20 @@ class RiskTests(unittest.TestCase):
         self.assertEqual([r['pastor'] for r in result['at_risk']], ['p3', 'p5'])
         self.assertEqual(result['legacy_sermons'], 3)
 
-    def test_bounds_come_from_the_largest_observed_change(self):
-        reports = [dict(profiles=[dict(pastor='p1', change=-0.16, concerns={'W1': dict(before=0.1, after=-0.2)}),
+    def test_a_profile_left_only_with_unresolved_sermons_is_listed_apart(self):
+        result = refresh.at_risk(self.PASTORS, dict(p3=1, p5=2), top_n=2, fit_bound=0.2, floor_bound=0.3,
+                                 unresolved=dict(p3=1, p5=1))
+        self.assertEqual([(r['pastor'], r['legacy_sermons']) for r in result['at_risk']], [('p5', 1)])
+        self.assertEqual([r['pastor'] for r in result['unresolved']], ['p3'])
+
+    def test_bounds_come_from_the_largest_rise_not_the_largest_drop(self):
+        reports = [dict(profiles=[dict(pastor='p1', change=-0.30, concerns={'W1': dict(before=0.1, after=-0.6)}),
                                   dict(pastor='p2', change=0.05, concerns={'W2': dict(before=0.0, after=0.1)})])]
         seen = refresh.observed_changes(reports, ['W1', 'W2'])
-        self.assertAlmostEqual(seen['max_fit_change'], 0.16)
-        self.assertAlmostEqual(seen['max_floor_change'], 0.3)
-        self.assertEqual(refresh.bound_violations(reports[0], ['W1'], 0.1, 0.5), ['p1'])
+        self.assertAlmostEqual(seen['max_fit_rise'], 0.05)
+        self.assertAlmostEqual(seen['max_floor_rise'], 0.1)
+        self.assertEqual(refresh.bound_violations(reports[0], ['W1', 'W2'], 0.04, 0.5), ['p2'])
+        self.assertEqual(refresh.bound_violations(reports[0], ['W1', 'W2'], 0.05, 0.1), [])   # drops never violate
 
 
 class EmptyWindowTests(unittest.TestCase):

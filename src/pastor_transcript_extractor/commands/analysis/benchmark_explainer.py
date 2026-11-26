@@ -134,7 +134,7 @@ def refresh_replay(base_dir: Path = BASE,
 def refresh_risk(base_dir: Path = BASE,
                  concerns: Path = typer.Option(..., '--concerns', help='Church concerns JSON, for example <base>/evaluation/church-concerns/peachtree-hills-v4.json.'),
                  top_n: int = typer.Option(10, '--top-n', help='The ranking depth to protect.'),
-                 buffer: float = typer.Option(2.0, '--buffer', help='Bound = buffer x the largest change any refreshed profile has shown.'),
+                 buffer: float = typer.Option(2.0, '--buffer', help='Bound = buffer x the largest rise any refreshed profile has shown.'),
                  run: str = typer.Option('', '--run', help='Optional name for the next run, to print its refresh command.')):
     """Free: from refreshed profiles' observed changes, the unrefreshed profiles that could still reach the top N; writes refresh/RISK.md."""
     from ...benchmark_explainer import runner

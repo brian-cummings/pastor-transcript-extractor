@@ -564,3 +564,12 @@ ranks after everyone who meets the floors, so a floor crossing is the large jump
 `refresh/RISK.md` and `risk.json`. After that set is refreshed, `refresh-report` states whether the bound held; a
 violation means recomputing once with the new changes, never a silent widening. Profiles already refreshed carry
 their measured values and are not re-listed.
+
+Revised after risk-1 (Brian, 2026-11-26: "build it"). Only a rise can carry a profile in, so the bounds are 2 x the
+largest *rise* (want fit, floor concern), not the largest change in either direction: refreshing mostly lowers want
+fit (39 profiles: mean -0.03, largest rise +0.17, largest drop -0.28), and absolute changes made the bound widen each
+round (a second pass would have flagged 27 profiles / 190 sermons). Scaling the allowance by the share of a profile's
+sermons still local-LLM was tried and rejected: rises did not grow with the share refreshed, and dividing by small
+shares (1 of 14) produced allowances near 2 and 58 profiles. A profile whose only local-LLM sermons are ones Jev
+already abstained on (`jev_unresolved` in a run) is listed as "not settled by refreshing" instead of at risk. The
+bound check in `refresh-report` counts rises only.

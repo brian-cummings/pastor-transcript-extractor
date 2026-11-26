@@ -417,12 +417,13 @@ def refresh_report(base_dir: Path, *, run: str, concerns_path: Path) -> Path:
         risk = read_json(risk_path)
         floor_ids = [c['id'] for c in concerns['concerns'] if c['kind'] == 'want' and c.get('floor')]
         chosen = {r['pastor'] for r in risk['at_risk']}
-        violated = [p for p in refresh.bound_violations(comparison, floor_ids, risk['fit_bound'], risk['floor_bound'])
-                    if p in chosen]
-        text += ('\n## Risk bound\n\n' + (f"VIOLATED by {', '.join(names.get(p, p) for p in violated)}: recompute "
-                 'refresh-risk once with the new changes.' if violated else
-                 f"Held: no chosen profile moved more than {risk['fit_bound']:.2f} (want fit) or "
-                 f"{risk['floor_bound']:.2f} (floor concerns).") + '\n')
+        if 'max_fit_rise' in risk.get('observed', {}):   # risk.json from before rises-only (2026-11-26): skip
+            violated = [p for p in refresh.bound_violations(comparison, floor_ids, risk['fit_bound'],
+                                                            risk['floor_bound']) if p in chosen]
+            text += ('\n## Risk bound\n\n' + (f"VIOLATED by {', '.join(names.get(p, p) for p in violated)}: "
+                     'recompute refresh-risk once with the new changes.' if violated else
+                     f"Held: no chosen profile rose more than {risk['fit_bound']:.2f} (want fit) or "
+                     f"{risk['floor_bound']:.2f} (floor concerns).") + '\n')
     (folder / 'REPORT.md').write_text(text)
     return folder / 'REPORT.md'
 
@@ -697,34 +698,41 @@ def refresh_replay(base_dir: Path, *, run: str, expect_resolved: list[int], expe
 
 def refresh_risk(base_dir: Path, *, concerns_path: Path, top_n: int = 10, buffer: float | None = None,
                  run: str | None = None) -> Path:
-    """Free: from every refresh run's observed changes, the unrefreshed profiles that could still reach the top N."""
+    """Free: from every refresh run's observed rises, the unrefreshed profiles that could still reach the top N."""
     from ..church_fit import reading
     from . import refresh
     buffer = refresh.RISK_BUFFER if buffer is None else buffer
     out, database, sermons, scored, measured, dimensions, table = _loaded(base_dir)
     concerns = read_json(concerns_path)
     floor_ids = [c['id'] for c in concerns['concerns'] if c['kind'] == 'want' and c.get('floor')]
-    reports = [read_json(p) for p in sorted((out / refresh.REFRESH_DIR).glob('*/report.json'))]
+    folder = out / refresh.REFRESH_DIR
+    reports, unresolved_ids = [], set()
+    for path in sorted(folder.glob('*/report.json')):
+        reports.append(read_json(path))
+        unresolved_ids |= {int(k) for k, r in read_json(path.parent / 'rows.json').items()
+                           if r['outcome'] == 'jev_unresolved'}
     if not reports:
-        raise ValueError('No refresh-report yet: the bound comes from observed changes')
+        raise ValueError('No refresh-report yet: the allowance comes from observed rises')
     seen = refresh.observed_changes(reports, floor_ids)
-    fit_bound, floor_bound = buffer * seen['max_fit_change'], buffer * seen['max_floor_change']
+    fit_bound, floor_bound = buffer * seen['max_fit_rise'], buffer * seen['max_floor_rise']
     legacy: dict[str, int] = {}
+    unresolved: dict[str, int] = {}
     for s in sermons:
         if refresh.is_legacy(s['extraction_path']):
             legacy[s['pastor']] = legacy.get(s['pastor'], 0) + 1
+            if s['video_id'] in unresolved_ids:
+                unresolved[s['pastor']] = unresolved.get(s['pastor'], 0) + 1
     result = refresh.at_risk(reading(concerns, sermons, scored, measured, table)['pastors'], legacy, top_n=top_n,
-                             fit_bound=fit_bound, floor_bound=floor_bound)
-    names = data.pastor_names(database, [r['pastor'] for r in result['at_risk']])
+                             fit_bound=fit_bound, floor_bound=floor_bound, unresolved=unresolved)
+    names = data.pastor_names(database, [r['pastor'] for r in result['at_risk'] + result['unresolved']])
     estimate = (refresh.RECLASSIFY_USD_PER_SERMON + refresh.RESCORE_USD_PER_SERMON) * result['legacy_sermons']
-    folder = out / refresh.REFRESH_DIR
     write_json(folder / 'risk.json', dict(observed=seen, buffer=buffer, concerns=concerns['version'], names=names,
                                           estimate_usd=str(estimate), **result))
     ids = ' '.join(f"--profile-id {r['pastor'].lstrip('p')}" for r in result['at_risk'])
     lines = ['# Refresh risk: who could still reach the top', '',
-             f"Bounds = {buffer:g} x the largest change seen in {seen['profiles_observed']} refreshed profiles: want fit "
-             f"{seen['max_fit_change']:.2f} -> **{fit_bound:.2f}**; floor concerns ({', '.join(floor_ids)}) "
-             f"{seen['max_floor_change']:.2f} -> **{floor_bound:.2f}**.", '',
+             f"Only a rise can carry a profile into the top {top_n}. Largest rise across {seen['profiles_observed']} "
+             f"refreshed profiles: want fit {seen['max_fit_rise']:+.2f}, floor concerns ({', '.join(floor_ids)}) "
+             f"{seen['max_floor_rise']:+.2f}; x {buffer:g} = **{fit_bound:.2f}** and **{floor_bound:.2f}**.", '',
              f"Cutoff (want fit of #{top_n}): {result['cutoff_want_fit']:+.2f}. A profile with local-LLM sermons is at "
              f"risk if its want fit is within {fit_bound:.2f} of the cutoff and each floor it misses is within "
              f"{floor_bound:.2f} of typical.", '',
@@ -735,11 +743,16 @@ def refresh_risk(base_dir: Path, *, concerns_path: Path, top_n: int = 10, buffer
         floors = ', '.join(f'{k} {v:+.2f}' for k, v in r['below_floor'].items()) or 'meets'
         lines.append(f"| {r['rank']} | {names.get(r['pastor'], r['pastor'])} | {r['want_fit']:+.2f} | {floors} | "
                      f"{r['legacy_sermons']} |")
+    if result['unresolved']:
+        lines += ['', f"**Not settled by refreshing ({len(result['unresolved'])}):** close enough to matter, but their "
+                  'remaining local-LLM sermons are ones Jev already abstained on.', '']
+        lines += [f"- {names.get(r['pastor'], r['pastor'])} (#{r['rank']}, {r['want_fit']:+.2f}): "
+                  f"{r['unresolved_sermons']} unresolved" for r in result['unresolved']]
     if run and result['at_risk']:
         lines += ['', 'Refresh them:', '', '```',
                   f'pte analysis benchmark-explainer refresh --base-dir {base_dir} --run {run} {ids} '
                   f'--ceiling-usd <check-only suggestion> --check-only', '```']
-    lines += ['', 'Check after that run: any refreshed profile that moved more than these bounds means the bound was '
+    lines += ['', 'Check after that run: any chosen profile that rose more than these bounds means the bound was '
               'wrong; the report says so and the set is recomputed once, not widened silently.']
     (folder / 'RISK.md').write_text('\n'.join(lines) + '\n')
     return folder / 'RISK.md'
