@@ -16,6 +16,10 @@ Rules (fixed 2026-11-24, before any result):
   before the want fit can rank a pastor among the matches. Pastors below a floor are not dropped: they are ranked
   after every pastor who meets all floors, by want fit, and listed with the concerns they fall below, so a strength
   elsewhere cannot hide a gap on what the church calls essential. Concerns files without floors rank as before.
+- Breadth in the score (added 2026-11-26, peachtree-hills-v4): with `"concern_score": "share_and_breadth"`, a want
+  concern's score is the mean of the share score above and the robust z of his breadth against the pool pastors'
+  breadth for that concern (clipped to +-3), so a concern concentrated in a few of his sermons counts for less than one
+  he returns to across them. Floors and the want fit use this score. Without the setting, scores are as before.
 """
 from __future__ import annotations
 
@@ -96,12 +100,12 @@ def reading(concerns: Mapping, sermons: Sequence[Mapping], scored, measured, tab
     pool = sorted(p for p in by_pastor if p.startswith('p'))
     scales = values.reference_scales(table, pool)
     weights = concerns['importance_weights']
+    with_breadth = concerns.get('concern_score') == 'share_and_breadth'
     pastors = {}
     for pastor, videos in by_pastor.items():
         if len(videos) < MIN_SERMONS:
             continue
         row = dict(sermons=len(videos), wants={}, avoids={})
-        weighted = []
         for concern in concerns['concerns']:
             if concern['kind'] == 'want':
                 score = want_score(concern, table[pastor], scales)
@@ -109,14 +113,27 @@ def reading(concerns: Mapping, sermons: Sequence[Mapping], scored, measured, tab
                 score['evidence'] = [e for name in concern['for'] if name not in free.DIMENSIONS
                                      for e in values.evidence(name, videos, scored, measured, limit=1)][:2]
                 row['wants'][concern['id']] = score
-                if score['score'] is not None:
-                    weighted.append((weights[concern['importance']], score['score']))
             elif concern['for']:
                 row['avoids'][concern['id']] = avoid_matches(concern, videos, scored)
+        pastors[pastor] = row
+    if with_breadth:
+        for concern in (c for c in concerns['concerns'] if c['kind'] == 'want'):
+            shares = [pastors[p]['wants'][concern['id']]['breadth']['share'] for p in pastors if p.startswith('p')]
+            shares = [x for x in shares if x is not None]
+            center, spread = values.scale(shares) if len(shares) >= 5 else (None, 0)
+            for row in pastors.values():
+                score = row['wants'][concern['id']]
+                share = score['breadth']['share']
+                breadth_z = (_clip((share - center) / spread) if share is not None and spread else None)
+                score['share_score'], score['breadth_z'] = score['score'], breadth_z
+                present = [v for v in (score['share_score'], breadth_z) if v is not None]
+                score['score'] = statistics.fmean(present) if present else None
+    for pastor, row in pastors.items():
+        weighted = [(weights[c['importance']], row['wants'][c['id']]['score']) for c in concerns['concerns']
+                    if c['kind'] == 'want' and row['wants'][c['id']]['score'] is not None]
         total = sum(w for w, _ in weighted)
         row['want_fit'] = sum(w * s for w, s in weighted) / total if total else None
         row['below_floor'] = below_floor(concerns, row)
-        pastors[pastor] = row
     order = sorted((p for p in pastors if pastors[p]['want_fit'] is not None),
                    key=lambda p: (bool(pastors[p]['below_floor']), -pastors[p]['want_fit']))
     for rank, pastor in enumerate(order, 1):

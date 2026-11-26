@@ -59,6 +59,30 @@ class ChurchFitTests(unittest.TestCase):
         self.assertEqual(without['pastors']['p9']['below_floor'], [])                # no floor, no change
         self.assertEqual(with_floor['pastors']['p9']['want_fit'], without['pastors']['p9']['want_fit'])
 
+    def test_breadth_setting_ranks_a_concern_spread_across_sermons_above_one_concentrated_in_a_few(self):
+        from pastor_transcript_extractor.benchmark_explainer import values
+        def concerns(setting):
+            return {'version': 't', 'importance_weights': {'high': 2, 'medium': 1}, **setting, 'concerns': [
+                {'id': 'W5', 'kind': 'want', 'name': 'w5', 'importance': 'high', 'for': ['L:serve'], 'against': []}]}
+        sermons, scored, video = [], {}, 0
+        def add(pastor, shares):
+            nonlocal video
+            for share in shares:
+                video += 1
+                sermons.append({'video_id': video, 'pastor': pastor})
+                scored[video] = _blocks(share, 'L:serve')
+        for i in range(6):
+            add(f'p{i}', [0.05 + 0.01 * i] * 4)
+        add('p8', [0.6, 0.0, 0.0, 0.0])            # all of it in one sermon (Isreal's shape)
+        add('p9', [0.15, 0.15, 0.15, 0.15])        # the same total, in every sermon
+        table = values.pastor_values(scored, {}, sermons, values.jev_dimensions(scored.values()))
+        before = reading(concerns({}), sermons, scored, {}, table)
+        after = reading(concerns({'concern_score': 'share_and_breadth'}), sermons, scored, {}, table)
+        self.assertAlmostEqual(before['pastors']['p8']['want_fit'], before['pastors']['p9']['want_fit'])
+        self.assertLess(after['ranked'].index('p9'), after['ranked'].index('p8'))
+        self.assertNotIn('breadth_z', before['pastors']['p9']['wants']['W5'])          # no setting, no change
+        self.assertIsNotNone(after['pastors']['p9']['wants']['W5']['breadth_z'])
+
 
 if __name__ == '__main__':
     unittest.main()
