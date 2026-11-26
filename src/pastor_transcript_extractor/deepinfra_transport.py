@@ -61,10 +61,13 @@ class ChatPolicy:
     reasoning_effort: str            # 'none', 'low', 'medium' or 'high'
     timeout_seconds: float = 300.0
     temperature: float = 0.2
+    cached_input_usd_per_million: str | None = None   # the model's cache-read rate; None prices cached input as normal
 
-    def cost(self, input_tokens: int, output_tokens: int) -> Decimal:
-        return (Decimal(input_tokens) * Decimal(self.input_usd_per_million)
-                + Decimal(output_tokens) * Decimal(self.output_usd_per_million)) / Decimal(1_000_000)
+    def cost(self, input_tokens: int, output_tokens: int, cached_tokens: int = 0) -> Decimal:
+        cached = min(max(cached_tokens or 0, 0), input_tokens) if self.cached_input_usd_per_million else 0
+        return ((Decimal(input_tokens - cached) * Decimal(self.input_usd_per_million)
+                 + Decimal(cached) * Decimal(self.cached_input_usd_per_million or self.input_usd_per_million)
+                 + Decimal(output_tokens) * Decimal(self.output_usd_per_million)) / Decimal(1_000_000))
 
     def worst_case(self, messages: Sequence[Mapping[str, str]]) -> Decimal:
         characters = sum(len(m.get('content', '')) for m in messages)
@@ -80,6 +83,7 @@ class ChatResult:
     input_tokens: int | None
     output_tokens: int | None
     usd: Decimal | None
+    cached_tokens: int = 0      # input tokens the provider served from its prompt cache
     raw: dict = field(repr=False, default_factory=dict)
 
 
@@ -193,10 +197,13 @@ class DeepInfraTransport:
         usage = raw.get('usage') or {}
         tokens_in, tokens_out = usage.get('prompt_tokens'), usage.get('completion_tokens')
         known = type(tokens_in) is int and type(tokens_out) is int
+        cached = (usage.get('prompt_tokens_details') or {}).get('cached_tokens')
+        cached = cached if type(cached) is int and cached > 0 else 0
         result = ChatResult(content=message.get('content') or '', reasoning=message.get('reasoning_content') or '',
                             finish_reason=choice.get('finish_reason'), model=str(raw.get('model') or self.policy.model),
                             input_tokens=tokens_in if known else None, output_tokens=tokens_out if known else None,
-                            usd=self.policy.cost(tokens_in, tokens_out) if known else None, raw=raw)
+                            usd=self.policy.cost(tokens_in, tokens_out, cached) if known else None, raw=raw,
+                            cached_tokens=cached)
         if result.finish_reason == 'length':
             raise OutputCapReached(f'DeepInfra stopped at the {self.policy.output_cap}-token output cap', result)
         return result

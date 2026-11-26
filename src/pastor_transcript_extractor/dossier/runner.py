@@ -196,6 +196,9 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
                     profile['measure_notes'] = [m for m in ((notes or {}).get('answer') or {}).get('measure_notes', [])
                                                 if m.get('measure') and m.get('note')]
                     profile['notes_usd'] = (notes or {}).get('usd')
+                    profile['cache'] = dict(write_up_input=(record or {}).get('input_tokens'),
+                                            notes_input=(notes or {}).get('input_tokens'),
+                                            notes_cached=(notes or {}).get('cached_tokens'))
             dossier = dict(version=VERSION, pastor=pastor, name=names[pastor], concerns=concerns['version'],
                            fit=fit['pastors'][pastor], ranked_of=len(fit['ranked']), report=report, measures=measures,
                            summaries=summaries, profile=profile, dropped_quotes=dropped_quotes,
@@ -304,6 +307,11 @@ def internal_notes(d: Mapping) -> str:
     lines += [f"- Failed request: {f['label']} ({f['error'][:200]})" for f in d['failures']]
     spent = ([s.get('usd') for s in d['summaries'] if s.get('usd')] + ([p['usd']] if p.get('usd') else [])
              + ([p['notes_usd']] if p.get('notes_usd') else []))
+    cache = p.get('cache') or {}
+    if cache.get('notes_input'):
+        lines += ['', f"- Provider prompt cache on the notes call: {cache.get('notes_cached') or 0:,} of "
+                      f"{cache['notes_input']:,} input tokens served from cache"
+                      + (' (no hit reported)' if not cache.get('notes_cached') else '') + '.']
     lines += ['', f"Cost of the requests behind this dossier: ${sum(Decimal(x) for x in spent):.2f} "
               '(cached answers count at their original cost).']
     return '\n'.join(lines) + '\n'

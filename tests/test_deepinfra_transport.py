@@ -39,6 +39,15 @@ class TransportTests(unittest.TestCase):
         self.assertEqual((result.content, result.reasoning, result.input_tokens), ('{"a": 1}', 'thinking', 1000))
         self.assertEqual(result.usd, Decimal('0.0026'))
 
+    def test_a_prompt_cache_hit_is_recorded_and_priced_at_the_cached_rate(self):
+        policy = di.ChatPolicy(**{**POLICY.__dict__, 'cached_input_usd_per_million': '0.10'})
+        body = json.loads(ok()[1])
+        body['usage']['prompt_tokens_details'] = {'cached_tokens': 800}
+        result = di.DeepInfraTransport(policy, post=Recorder((200, json.dumps(body)))).chat([])
+        self.assertEqual(result.cached_tokens, 800)
+        self.assertEqual(result.usd, (Decimal(200) * Decimal('1.30') + Decimal(800) * Decimal('0.10')
+                                      + Decimal(500) * Decimal('2.60')) / Decimal(1_000_000))
+
     def test_worst_case_reserves_the_whole_output_cap(self):
         self.assertGreaterEqual(POLICY.worst_case([dict(role='user', content='x' * 3600)]), POLICY.cost(1000, 8000))
 

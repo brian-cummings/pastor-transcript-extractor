@@ -24,11 +24,14 @@ from ..deepinfra_transport import ChatPolicy, DeepInfraFatalError, DeepInfraRequ
 VERSION = 'pastor-dossier-v1'
 MODEL = 'deepseek-ai/DeepSeek-V4-Pro-0813'
 SUMMARY_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_usd_per_million='2.60',
-                            output_cap=32768, reasoning_effort='low', timeout_seconds=900.0)
+                            output_cap=32768, reasoning_effort='low', timeout_seconds=900.0,
+                            cached_input_usd_per_million='0.10')
 PROFILE_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_usd_per_million='2.60',
-                            output_cap=65536, reasoning_effort='high', timeout_seconds=1800.0)
+                            output_cap=65536, reasoning_effort='high', timeout_seconds=1800.0,
+                            cached_input_usd_per_million='0.10')
 NOTES_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_usd_per_million='2.60',
-                          output_cap=32768, reasoning_effort='medium', timeout_seconds=900.0)
+                          output_cap=32768, reasoning_effort='medium', timeout_seconds=900.0,
+                          cached_input_usd_per_million='0.10')
 EXPECTED_OUTPUT_TOKENS = {'summary': 15000, 'profile': 30000, 'notes': 8000}   # planning estimate only; the ledger reserves the cap
 JSON_FORMAT = {'type': 'json_object'}
 MEASUREMENT_TALK = re.compile(r'\b(scores?|scored|measured|measures?|floor|want side|z[- ]score|concern score|'
@@ -196,7 +199,8 @@ class Caller:
             self._fail(kind, label, error)
             return None
         record = dict(answer=answer, model=result.model, input_tokens=result.input_tokens,
-                      output_tokens=result.output_tokens, usd=str(result.usd) if result.usd is not None else None)
+                      output_tokens=result.output_tokens, cached_tokens=result.cached_tokens,
+                      usd=str(result.usd) if result.usd is not None else None)
         path = self.cache_root / kind / f'{self.key(kind, policy, messages)}.json'
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding='utf-8')
