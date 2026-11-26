@@ -417,3 +417,10 @@ class RiskTests(unittest.TestCase):
         self.assertAlmostEqual(seen['max_fit_change'], 0.16)
         self.assertAlmostEqual(seen['max_floor_change'], 0.3)
         self.assertEqual(refresh.bound_violations(reports[0], ['W1'], 0.1, 0.5), ['p1'])
+
+
+class EmptyWindowTests(unittest.TestCase):
+    def test_a_rejected_recording_has_no_window(self):
+        self.assertIsNone(refresh.window({'sermon_window': {'start_seconds': None, 'end_seconds': None}}))
+        self.assertEqual(refresh.window({'sermon_window': {'start_seconds': 0.0, 'end_seconds': 60.0}}),
+                         {'start_seconds': 0.0, 'end_seconds': 60.0})

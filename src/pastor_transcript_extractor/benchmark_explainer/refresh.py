@@ -90,8 +90,11 @@ def select(sermons: list[dict], *, profile_ids: list[int], video_ids: list[int])
 
 
 def window(payload: Mapping[str, Any]) -> dict | None:
-    w = payload.get('sermon_window') or None
-    return dict(start_seconds=w.get('start_seconds'), end_seconds=w.get('end_seconds')) if w else None
+    """None when the payload has no complete window (a rejected recording saves one with empty edges)."""
+    w = payload.get('sermon_window') or {}
+    if w.get('start_seconds') is None or w.get('end_seconds') is None:
+        return None
+    return dict(start_seconds=w['start_seconds'], end_seconds=w['end_seconds'])
 
 
 def status(payload: Mapping[str, Any]) -> str | None:
@@ -452,7 +455,9 @@ def render(name: str, rows: Mapping[str, Mapping], comparison: Mapping, names: M
               '| --- | --- | --- | --- | --- | --- | --- | --- | --- |']
 
     def span(w):
-        return '—' if not w else f"{w['start_seconds'] / 60:.1f}-{w['end_seconds'] / 60:.1f} min"
+        if not w or w.get('start_seconds') is None or w.get('end_seconds') is None:  # rows saved before window() checked edges
+            return '—'
+        return f"{w['start_seconds'] / 60:.1f}-{w['end_seconds'] / 60:.1f} min"
 
     for key in sorted(rows, key=int):
         r = rows[key]
