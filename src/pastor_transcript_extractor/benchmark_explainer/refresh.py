@@ -357,6 +357,7 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
 # ---- refresh-report (free) ------------------------------------------------------------------------------------------
 
 MOVE_THRESHOLD = 0.2   # fixed before any refresh ran (2026-11-26): a want-fit change above this, or a floor change, counts
+TOP_RANKS = 10         # the rule decides only on a move among the top-10 profiles (spec §18)
 
 
 def before_inputs(folder: Path, rows: Mapping[str, Mapping], sermons: list[dict], scored: Mapping[int, Mapping],
@@ -398,10 +399,18 @@ def compare(concerns: Mapping, before: Mapping, after: Mapping, profiles: list[s
     if saved is not None:
         reproduces = all(before['pastors'].get(p, {}).get('rank') == saved['pastors'].get(p, {}).get('rank')
                          for p in saved['pastors'])
-    return dict(threshold=MOVE_THRESHOLD, profiles=rows, moved=[r['pastor'] for r in rows if r['moved']],
-                verdict=('the leak moves the ranking: the full reclassification is justified' if any(r['moved'] for r in rows)
-                         else 'the leak does not move these profiles: the full run can wait for question-level reuse'),
-                before_reproduces_saved_reading=reproduces)
+    moved = [r['pastor'] for r in rows if r['moved']]
+    in_top = [r for r in rows if (r['rank_before'] or TOP_RANKS + 1) <= TOP_RANKS]
+    moved_top = [r['pastor'] for r in in_top if r['moved']]
+    if moved_top:
+        verdict = 'a top-10 profile moved: the leak drives the ranking and the full reclassification is justified'
+    elif len(in_top) < TOP_RANKS:
+        verdict = (f'not the decision test: the rule applies to the top-10 profiles and this run refreshed '
+                   f'{len(in_top)} of them; {len(moved)} profile(s) moved' + (f" ({', '.join(moved)})" if moved else ''))
+    else:
+        verdict = 'no top-10 profile moved: the full run can wait for question-level reuse'
+    return dict(threshold=MOVE_THRESHOLD, top_ranks=TOP_RANKS, profiles=rows, moved=moved, moved_in_top=moved_top,
+                verdict=verdict, before_reproduces_saved_reading=reproduces)
 
 
 def _fmt(value, digits=2):

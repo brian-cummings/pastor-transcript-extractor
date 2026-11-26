@@ -319,13 +319,25 @@ class CompareTests(unittest.TestCase):
         result = refresh.compare(self.CONCERNS, before, after, ['p1', 'p2'], saved=before)
         self.assertEqual(result['moved'], [])
         self.assertTrue(result['before_reproduces_saved_reading'])
-        self.assertIn('can wait', result['verdict'])
+        self.assertIn('not the decision test', result['verdict'])
 
     def test_a_large_change_or_a_floor_crossing_counts(self):
         before = self.reading(p1=(1.0, []), p2=(0.5, []))
         after = self.reading(p1=(0.7, []), p2=(0.45, ['W1']))
         result = refresh.compare(self.CONCERNS, before, after, ['p1', 'p2'], saved=None)
         self.assertEqual(result['moved'], ['p1', 'p2'])
+        self.assertIn('justified', result['verdict'])
+
+    def test_only_a_move_in_the_top_10_justifies_the_full_run(self):
+        names = [f'p{i}' for i in range(1, 12)]
+        before = self.reading(**{p: (1.0, []) for p in names})
+        after = self.reading(**{p: (1.0, []) for p in names[:10]}, p11=(0.5, []))
+        result = refresh.compare(self.CONCERNS, before, after, names, saved=None)
+        self.assertEqual(result['moved'], ['p11'])
+        self.assertIn('can wait', result['verdict'])
+        after = self.reading(p1=(0.5, []), **{p: (1.0, []) for p in names[1:]})
+        result = refresh.compare(self.CONCERNS, before, after, names, saved=None)
+        self.assertEqual(result['moved_in_top'], ['p1'])
         self.assertIn('justified', result['verdict'])
 
     def test_before_restores_archived_scores_and_dropped_sermons(self):
