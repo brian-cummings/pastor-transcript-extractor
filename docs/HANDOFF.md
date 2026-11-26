@@ -43,6 +43,14 @@
   again — Michael, Waters, Dustin Hall, Wamack match; Ronald Isreal does not (his rank rests on service in 3 of 12
   sermons). Finding: concern scores weigh the pool share, not breadth, so a concern concentrated in a few sermons can
   carry a pastor once its weight rises.
+- **Breadth in the concern score (built, `459e466`; concerns `peachtree-hills-v4.json`, Brian: "use breadth in the
+  concern score").** With `"concern_score": "share_and_breadth"`, a want concern's score is the mean of the share
+  score and the robust z of breadth (share of his sermons on the want side) against the pool; older files unchanged.
+  Reading `church-fit/peachtree-hills-v4/FIT.md`: 32 of 101 meet both floors; Isreal 9→22, Jonathan Michael #2,
+  Whitman below the W1 floor (1 of 7 sermons) →36. **Validation v3: PASS 5 of 5** (`church-fit-validation-v3/RESULT.md`):
+  Michael, Wamack, Waters, Dustin Hall, and David Tenold (new, moderate: meets the high wants, but his distinctive
+  emphasis is prophecy, 21% of blocks — whether that suits Peachtree is Brian's call). Thin samples still lead overall
+  (Battle, Jaldin, Brantley: 4 sermons each). v4 is the current reading.
 - **Sermon rule and recording-format audit.** Brian's rule: one principal speaker preaching; seminars in.
   `pte reclassify --gate-only` (report-only, question `recording-program-format-v1`, two Nouls) passed its frozen
   check set 20/20, 0/5, 0/26 and audited 2,125 accepted recordings ($0.06): 114 out, 570 review. Transcript reading
