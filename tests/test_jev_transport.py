@@ -192,3 +192,62 @@ class FatalStopCallerTests(unittest.TestCase):
         with self.assertRaises(jev_transport.JevFatalError):
             client.assess_blocks({}, [SimpleNamespace(block_id=0)], requested_packs=frozenset({'x'}))
         ledger.reserve.assert_not_called()
+
+
+class Observer:
+    def __init__(self, refuse=False):
+        self.events, self.refuse = [], refuse
+
+    def reserve(self, *, model, questions):
+        if self.refuse:
+            raise RuntimeError('ceiling reached')
+        self.events.append(('reserve', model, questions))
+        return len(self.events)
+
+    def resolve(self, ticket, *, result, error):
+        self.events.append(('resolve', ticket, jev_transport.usage_input_tokens(result), type(error).__name__ if error else None))
+
+
+class UsageClient(RecordingClient):
+    def system_one(self, state, questions, **options):
+        super().system_one(state, questions, **options)
+        return SimpleNamespace(model='jev-1.13.0', usage=SimpleNamespace(input_tokens=1234, output_tokens=9))
+
+
+class ObserverTests(unittest.TestCase):
+    def setUp(self):
+        jev_transport.reset()
+        self.addCleanup(jev_transport.reset)
+
+    def test_no_observer_leaves_requests_unchanged(self):
+        client = UsageClient()
+        jev_transport.JevTransport(model='jev-1.13.0', timeout=5, client=client).system_one({'a': 1}, {'q': 1})
+        self.assertEqual(len(client.calls), 1)
+
+    def test_observer_reserves_before_and_resolves_with_reported_usage(self):
+        observer = Observer()
+        transport = jev_transport.JevTransport(model='jev-1.13.0', timeout=5, client=UsageClient())
+        with jev_transport.observed(observer):
+            transport.system_one({'a': 1}, {'q1': 1, 'q2': 2})
+        transport.system_one({'a': 1}, {'q': 1})   # after the block: not observed
+        self.assertEqual(observer.events, [('reserve', 'jev-1.13.0', 2), ('resolve', 1, 1234, None)])
+
+    def test_refused_reservation_sends_nothing(self):
+        client = UsageClient()
+        transport = jev_transport.JevTransport(model='jev-1.13.0', timeout=5, client=client)
+        with jev_transport.observed(Observer(refuse=True)):
+            with self.assertRaises(RuntimeError):
+                transport.system_one({}, {'q': 1})
+        self.assertEqual(client.calls, [])
+
+    def test_failed_request_is_resolved_with_its_error(self):
+        observer = Observer()
+        transport = jev_transport.JevTransport(model='jev-1.13.0', timeout=5, client=RecordingClient(error=TypeSafeBadRequestError('x')))
+        with jev_transport.observed(observer), self.assertRaises(TypeSafeBadRequestError):
+            transport.system_one({}, {'q': 1})
+        self.assertEqual(observer.events[-1], ('resolve', 1, None, 'TypeSafeBadRequestError'))
+
+    def test_nesting_is_refused(self):
+        with jev_transport.observed(Observer()):
+            with self.assertRaises(RuntimeError), jev_transport.observed(Observer()):
+                pass
