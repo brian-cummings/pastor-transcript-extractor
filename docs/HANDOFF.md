@@ -11,6 +11,15 @@ confidence, URLs). `eligibility mark --pastor p57 (--permanent | --started YYYY-
 ineligible pastors out of FIT.md's list (full-ranking rank kept, named separately with reason) and records them in
 fit.json; the ranking itself and refresh-risk are unchanged. **Waiting on:** Brian's ChatGPT findings; then mark
 entries (review each row's source first; "unknown" start dates are not marked without Brian's decision).
+- **Findings applied (2026-11-26).** ChatGPT found no start date for any of the top 15. Sources checked (bulletin text
+  extracted, staff pages fetched). Marked permanent (Brian approved): p272 Brantley and p111 Knight (local elders,
+  Atlanta Metropolitan; pastor is Paige), p199 Lynch (Riverview A/V director; pastor is Monsalve p118), p266 Lois King
+  (local elder; husband Donald King is pastor). Brian: the 2-year rule counts **time at the church**, not the role
+  (Korp eligible: at Duluth since at least July 2024). Jaldin (#5) is an **intern pastor** at Calhoun: left
+  eligible, start unknown. Tenure evidence otherwise: Battle at Dublin since at least Aug 2023; Lewellen at
+  Collegedale since at least 2020 (administrative/associate pastor); Michael, Waters, Wamack, Paige, Hall, Tenold
+  unknown (page dates are not appointment dates); Smith (#12) identity not verified. The eligible top 10 now runs to
+  #13 (Korp); refresh-risk still uses the full ranking (cutoff Knight +0.76), so it does not yet reflect eligibility.
 
 **2026-11-26 (late night, later): pilot-1 ran and FAILED its review; refresh-report read; top-10 refresh on hold.**
 - **Runs.** Reclassify $0.547 (two invocations). Outcomes: 11 rescored (`stale`), 1420 graduation `dropped`, 4190
