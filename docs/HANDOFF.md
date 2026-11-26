@@ -14,11 +14,17 @@
   v4 ranks (the pool was rescored since). The report's verdict said "full reclassification is justified"; that
   overstated the §18 rule, which decides only on top-10 profiles. Fixed in `d1204e2`: a partial run now says it is not
   the decision test.
-- **Next (proposed, not approved).** Hold the top-10 refresh (~$4.60): with the boundary step failing on full
-  services it would keep the old windows for exactly the recordings that leak (Wamack). Prepare the Jev boundary
-  failure cases (895, 455, 1275, 1278, 1284, 1502, plus 498, 4079, 1276 early/late cuts) with saved questions, state
-  and answers, and classify each as extraction failure, missing context, contract failure or valid uncertainty before
-  any producer change.
+- **Failure cases prepared** (`<base>/evaluation/benchmark-explainer-v1/refresh/pilot-1/BOUNDARY_CASES.md`/`.json`;
+  offline replay of the Jev-first locator from saved answers, 0 requests). Correction: the boundary question is not
+  the cause. Jev's block labels are confident (0.96-0.99). The locator scores sermon-like stretches as mean
+  probability × log2(seconds), so a 5-minute stewardship talk scores ~0.8 of a 16-minute sermon; a runner-up at ≥0.75
+  forces "low" and production abstains. 455, 1275, 1278: right stretch selected, rejected by that rule (locator
+  defect). 895, 1284: one message split by hymns (merging across music would also pull in Wamack's stewardship talks;
+  not proposed). 1502: Sabbath School class labelled sermon (abstaining is correct). 498, 4079, 1276: 2-4.5 min edge
+  label errors.
+- **Next (proposed, not approved).** Score stretches by sermon minutes (Σ block probability × seconds); same
+  thresholds. Free acceptance replay: 455/1275/1278 resolve to their selected stretch; 895, 1502 stay unresolved; the
+  11 accepted pilot windows unchanged. Top-10 refresh stays on hold until then.
 
 **2026-11-26 (late night): refresh built (spec §18); pilot planned, not run.** Commits `592e7d2` (transport usage
 observer), `06454a7` (staleness guard), `e0fb989` (`refresh`), `15c00c9` (`refresh-report`), `fb59e83` (fatal Jev errors no longer become fallback
