@@ -307,6 +307,24 @@ does not read; the reverse copy exists (`score.seed_roots`).
 question: topics have 20 questions and 9,703 tokens per block; homiletic style has 4 questions and 1,082 tokens. Cost
 is set by questions times eligible blocks, not by the shared context, so pack boundaries do not drive cost.
 
+**Shared state across packs (checked 2026-11-26; not adopted).** Jev reads and bills a request's state once, so
+packs sharing a request could share one copy of the block context. The current request does not allow that: each
+pack writes its own copy of the context under its own state key (`listener_directive_blocks`,
+`source_material_blocks`, `public_life_blocks`, `christian_nationalism_blocks`, and topics' `topic_blocks`;
+`recording_verifier_typesafe.assess_blocks`), and each question names its own copy
+(`sermon_leaf_packs.py`, `f"{state_key}[{position}].target_text"`). Measured on v4613 (round-1 ledger, state
+estimated as characters / 4): state is about 2,500 of 21,212 input tokens for six listener blocks (12%), 2,500 of
+15,995 for six source-material blocks (16%) and 1,100 of 29,163 for three topic blocks (4%); per-block question
+copies are the rest.
+- Merging packs into one request with today's state keys saves nothing (the context is repeated per key) and
+  invalidates nothing (a pack answer's key does not include its request mates).
+- One shared state key would save about 8-10% of a scoring pass (about $1.30 of a $16 rescore) but changes every
+  question's wording, so every saved pack answer would miss. Not worth it on its own; if wanted, it belongs in the
+  one-time conversion below, with the same no-relaxation rule.
+- Request size is not the limit: `_batch_size` keeps each request at or under 75 questions
+  (`MAX_FINE_QUESTION_BUDGET`). Merged unrouted packs (T, H, L, M: 39 questions per block) would go one block per
+  request; merged routed packs (S, P, N: 26) two per request; about 20% more requests.
+
 **Design.**
 1. Each answer is keyed by model, that question's exact wording and criteria, block identity, and the context
    identity when the question reads context. Pack version labels and sibling questions are not part of the key.
@@ -391,6 +409,11 @@ plus five more, so that every question has at least two positives and there is o
 `REVIEW.md` lists "likely" blocks (any question at 0.7 or more) and "unclear" blocks (highest answer between 0.3
 and 0.7). Church fit keeps its leaf floor of 0.8. `peachtree-hills-v2.json` reads the six v2 questions. Outputs
 are under `nationalism-v2/`.
+
+**After acceptance (checked 2026-11-26).** The v3 decision is `accept`, so `score.order` appends N to every scoring
+round: after the topic pack, on blocks with `T:society_public_life` at least 0.55, using the same window blocks,
+contexts and per-sermon cache as every other pack (`score.sermon_blocks`). `nationalism-add` was only the catch-up for
+the 121 sermons scored before acceptance; a rescore does not need it, and its cost is inside the rescore estimate.
 
 ## 17. Faster Jev rounds (Brian, 2026-11-25: "Build both")
 

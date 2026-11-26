@@ -1,5 +1,19 @@
 # Current agent handoff
 
+**2026-11-26 (night): reclassification scoping — costs, gaps found in code, nothing run or built.**
+- **Pool by classifier.** 864 explainer pool sermons: 683 local-LLM (`gemma3:4b`), 181 Jev. Full reclassify + rescore
+  of the 683 is about $40 (reclassify about $0.033 each, rescore about $0.025 each; the nationalism pack is inside the
+  rescore). The church-fit top 10 (v4) hold 79 legacy sermons of 88: about $4.60. Words outside the window among
+  the top 25 range from 2% to 28% (Wamack 28%, Andy Nash #18 26%, Curt DeWitt #21 22%).
+- **Gaps before any reclassify-and-rescore (not built).** `score-added` skips a sermon whose `signals/v{id}.json`
+  exists, so a reclassified sermon keeps stale signals silently; `reclassify_video` overwrites `proposed.json` and the
+  classification file in place (earlier readings lose their inputs unless copied first); nothing removes a
+  gate-rejected sermon from the pool. Proposed entry point: `--profile-id` (canonical profile, all sources), check-only
+  mode, before/after concern scores, rank marked provisional while the pool is mixed.
+- **Jev request shape (spec §15, §16).** Nationalism already runs in the same scoring pass with the same blocks and
+  contexts. Packs are separate requests and each repeats the context under its own state key; a shared key saves about
+  8-10% but invalidates every saved pack answer. Keep the current shape.
+
 **2026-11-26 (late): top-five dossiers built but on hold — scored blocks leak outside the sermon window on LLM-era
 classifications; a Jev reclassification pilot is proposed.**
 - **Dossier state.** Calibration (Henry Johnson): full-text summaries 17 of 17; write-up from summaries only (no
