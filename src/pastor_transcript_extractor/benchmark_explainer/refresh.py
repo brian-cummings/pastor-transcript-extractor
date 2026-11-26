@@ -543,3 +543,57 @@ def render_replay(name: str, rows: Mapping[str, Mapping], replayed: Mapping[int,
                      f"{minutes(result)} | {'—' if ratio is None else f'{ratio:.2f}'} | {result.get('refused', 0)} | "
                      f"{check['check']} | {outcome} |")
     return '\n'.join(lines) + '\n'
+
+
+# ---- refresh-risk (free): which unrefreshed profiles could reach the top N --------------------------------------------
+
+RISK_BUFFER = 2.0   # Brian, 2026-11-26: bound = buffer x the largest change any refreshed profile has shown
+
+
+def observed_changes(reports: list[Mapping], floor_ids: list[str]) -> dict:
+    """Largest absolute want-fit change and largest floor-concern change across refreshed profiles' reports."""
+    fit, floor, seen = 0.0, 0.0, []
+    for report in reports:
+        for row in report['profiles']:
+            if row.get('change') is not None:
+                fit = max(fit, abs(row['change']))
+            for cid in floor_ids:
+                c = (row.get('concerns') or {}).get(cid) or {}
+                if c.get('before') is not None and c.get('after') is not None:
+                    floor = max(floor, abs(c['after'] - c['before']))
+            seen.append(row['pastor'])
+    return dict(max_fit_change=fit, max_floor_change=floor, profiles_observed=len(set(seen)))
+
+
+def at_risk(pastors: Mapping[str, Mapping], legacy: Mapping[str, int], *, top_n: int, fit_bound: float,
+            floor_bound: float) -> dict:
+    """Profiles with legacy sermons that could enter the top N if refreshing moved them by up to the bounds.
+
+    Pastors below a floor rank after everyone who meets it, so a below-floor profile is at risk only if each floor
+    it misses is within `floor_bound` of typical (0) and its want fit is within `fit_bound` of the cutoff."""
+    ranked = sorted(pastors.items(), key=lambda kv: kv[1]['rank'])
+    cutoff = ranked[top_n - 1][1]['want_fit']
+    rows = []
+    for pastor, row in ranked[top_n:]:
+        if not legacy.get(pastor):
+            continue
+        fit = row.get('want_fit')
+        floors = {cid: (row.get('wants') or {}).get(cid, {}).get('score') for cid in row.get('below_floor') or []}
+        fit_ok = fit is not None and fit + fit_bound >= cutoff
+        floor_ok = all(score is not None and score + floor_bound >= 0 for score in floors.values())
+        if fit_ok and floor_ok:
+            rows.append(dict(pastor=pastor, rank=row['rank'], want_fit=fit, below_floor=floors,
+                             legacy_sermons=legacy[pastor]))
+    return dict(top_n=top_n, cutoff_want_fit=cutoff, fit_bound=fit_bound, floor_bound=floor_bound, at_risk=rows,
+                legacy_sermons=sum(r['legacy_sermons'] for r in rows))
+
+
+def bound_violations(report: Mapping, floor_ids: list[str], fit_bound: float, floor_bound: float) -> list[str]:
+    """Refreshed profiles that moved more than the bound the risk set was chosen with (the bound was wrong)."""
+    out = []
+    for row in report['profiles']:
+        floor_moves = [abs(c['after'] - c['before']) for cid, c in (row.get('concerns') or {}).items()
+                       if cid in floor_ids and c.get('before') is not None and c.get('after') is not None]
+        if (row.get('change') is not None and abs(row['change']) > fit_bound) or any(m > floor_bound for m in floor_moves):
+            out.append(row['pastor'])
+    return out

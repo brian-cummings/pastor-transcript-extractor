@@ -391,3 +391,29 @@ class ShortWindowTests(unittest.TestCase):
         rows = {'1': dict(outcome='stale', after=w(0.0, 420.0)), '2': dict(outcome='stale', after=w(0.0, 1800.0)),
                 '3': dict(outcome='jev_unresolved', before=w(0.0, 300.0)), '4': dict(outcome='dropped', after=w(0.0, 60.0))}
         self.assertEqual(refresh.short_windows(rows), ['1'])
+
+
+class RiskTests(unittest.TestCase):
+    PASTORS = {
+        'p1': dict(rank=1, want_fit=1.0, below_floor=[], wants={}),
+        'p2': dict(rank=2, want_fit=0.8, below_floor=[], wants={}),
+        'p3': dict(rank=3, want_fit=0.7, below_floor=[], wants={}),              # within 0.2 of cutoff
+        'p4': dict(rank=4, want_fit=0.3, below_floor=[], wants={}),              # too far
+        'p5': dict(rank=5, want_fit=0.9, below_floor=['W1'], wants={'W1': dict(score=-0.1)}),   # floor close
+        'p6': dict(rank=6, want_fit=0.9, below_floor=['W1'], wants={'W1': dict(score=-0.6)}),   # floor far
+        'p7': dict(rank=7, want_fit=0.75, below_floor=[], wants={}),             # no legacy sermons
+    }
+
+    def test_only_profiles_within_both_bounds_with_legacy_sermons_are_at_risk(self):
+        legacy = dict(p3=2, p4=5, p5=1, p6=3)
+        result = refresh.at_risk(self.PASTORS, legacy, top_n=2, fit_bound=0.2, floor_bound=0.3)
+        self.assertEqual([r['pastor'] for r in result['at_risk']], ['p3', 'p5'])
+        self.assertEqual(result['legacy_sermons'], 3)
+
+    def test_bounds_come_from_the_largest_observed_change(self):
+        reports = [dict(profiles=[dict(pastor='p1', change=-0.16, concerns={'W1': dict(before=0.1, after=-0.2)}),
+                                  dict(pastor='p2', change=0.05, concerns={'W2': dict(before=0.0, after=0.1)})])]
+        seen = refresh.observed_changes(reports, ['W1', 'W2'])
+        self.assertAlmostEqual(seen['max_fit_change'], 0.16)
+        self.assertAlmostEqual(seen['max_floor_change'], 0.3)
+        self.assertEqual(refresh.bound_violations(reports[0], ['W1'], 0.1, 0.5), ['p1'])

@@ -547,3 +547,14 @@ sermon (1502, where abstaining is correct).
 Acceptance check, fixed before the replay: `refresh-replay --run pilot-1 --expect-resolved 455 --expect-resolved 1275
 --expect-resolved 1278 --expect-unresolved 895 --expect-unresolved 1502` (free; every request refused): the three resolve, the two stay low, and the 11 accepted
 pilot windows are unchanged within 1 s. 1284 is reported only.
+
+### 18.3 Refresh only who could reach the top (Brian, 2026-11-26)
+
+Instead of the full reclassification, refresh the profiles whose leak could carry them into the top N.
+`refresh-risk --concerns <json>` (free) takes the largest want-fit change and the largest floor-concern change seen
+in any refresh report, multiplies each by 2 (`--buffer`), and lists profiles that still have local-LLM sermons, have
+want fit within that bound of the #N cutoff, and miss each floor by no more than its bound (a below-floor pastor
+ranks after everyone who meets the floors, so a floor crossing is the large jump: Kowlessar 48 to 21). Writes
+`refresh/RISK.md` and `risk.json`. After that set is refreshed, `refresh-report` states whether the bound held; a
+violation means recomputing once with the new changes, never a silent widening. Profiles already refreshed carry
+their measured values and are not re-listed.
