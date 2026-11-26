@@ -1,5 +1,47 @@
 # Current agent handoff
 
+**2026-11-26: explainer finished (E1 pass, E2 fail); church fit is the lead track; its validation check is next.**
+- **Jev rounds done.** Round 2 (490 sermons) hit a TypeSafe "400 Unknown model: jev-1.13.0" outage at 00:16Z
+  (398 scored, 92 failed); the one resume finished it ($12.26 known, plus $0.91 held for rejected calls). Round 3
+  scored the 11 merged Trelfa/Jenkins sermons ($0.22). Every active explainer sermon is scored.
+- **One Jev interface** (`jev_transport`, commits `682bc24`, `fa015af`, `22eec49`). Active SDK callers forward
+  requests unchanged through it; fatal errors (unknown model, auth, permission) stop the run at the first request and
+  are never cached or saved as an answer. Exceptions, left unedited because frozen packets fingerprint their source:
+  G1/G2 feasibility reviews and the raw-HTTP senders `evidence_requests.py`, `typesafe_selection_execution.py`,
+  `evidence_supply_revision.py`. `tests/test_jev_transport.py` fails on any other direct caller. Before editing any
+  file, check for fingerprints (path literals like `ROOT/'src/...'`, `file_hash(X.__file__)`, `implementation_files`).
+- **Explainer result** (`<base>/evaluation/benchmark-explainer-v1/REPORT.md`). E1 PASS (Gibson 10/0/0, Asscherick
+  6/0/0); E2 FAIL (2 of 5 supported each; needs 4). At Brian's request the assistant made 6 trait marks, the ranking
+  picks and all shortlist judgments; the report's "Who judged" section and `explain_review_provenance.json` record
+  this. Defect found: distance ranking admits pastors at ~0 or the opposite side on a chosen trait (Lopez 0.0
+  Adventist identity, Gibson 0.3 creation, Dempsey). An E2 v2 (each chosen trait on the benchmark's side of the pool
+  median) was proposed, not approved.
+- **Church fit, re-read on the widened pool** (101 pastors; `<base>/evaluation/church-fit/peachtree-hills-v2/FIT.md`).
+  Earlier top 5 mostly held (Battle 1→2, Jonathan Michael 2→3, Waters 4→4, Kimbley 5→8; Korp 3→17). Explainer-matched
+  pastors sit mid-pack (Ezell 45, Marawanyika 54, Bradshaw 63; Gibson 55, Asscherick 93): the benchmarks are not a
+  proxy for Peachtree's needs. Thin samples lead (Jaldin #1 and Battle #2 have 4 sermons). A2 covers only the 121
+  original sermons; the ~500 added sermons are not scored for it (small paid `nationalism-add`, about $1).
+- **Next: church-fit validation check** (Brian approved; assistant runs the first pass with recorded reasons). Top 5
+  pastors with at least 5 sermons; pass at least 4 of 5 judged to match Peachtree's questionnaire from the evidence.
+- **Sermon rule and recording-format audit.** Brian's rule: one principal speaker preaching; seminars in.
+  `pte reclassify --gate-only` (report-only, question `recording-program-format-v1`, two Nouls) passed its frozen
+  check set 20/20, 0/5, 0/26 and audited 2,125 accepted recordings ($0.06): 114 out, 570 review. Transcript reading
+  showed "Lessons from Daniel" (981, 984) are sermons, and single-speaker studies (1270, 1272, Finley's Weekly Bible
+  Study) are monologues with appeals; Sabbath School classes are interactive (caption `>>` speaker changes 13-53 per
+  1,000 words vs 0-9). Open for Brian: refine the rule to "several people take turns = out" (Finley's studies would
+  come back in). Production gate unchanged; adopting the questions would reclassify only the 114.
+- **Explainer drops this session** (`sermon-decide`, which now also drops pool sermons): 598 funeral; 4197, 4205
+  Bible Answers Live; 560 Sabbath School; all 9 Skaggs (p140) recordings (discussion classes). `add-pool` now skips
+  recordings the classifier rejected as no sermon. Upstream gap: sermon analysis still admits `rejected_no_sermon`
+  extractions with a stale rule-based window (p80 profile includes the funeral).
+- **Profiles.** Merged 243→140 (Skaggs), 254→110 (Trelfa), 246→133 (Jenkins). `review-speaker-pair` now uses an older
+  observation's verified clips when the newest needs the unmounted archive (`9a9dc2a`). Naming proposals for the 20
+  remaining unnamed profiles: `<base>/evaluation/unnamed-profiles-v1/PROPOSALS.md` (4 merge reviews, 4 strong names,
+  7 channel-pastor guesses, 5 skips); the metadata-name step never ran on new profiles (run
+  `pte identity analyze-profile-metadata --all`, small paid). p204 duplicates p102 (Bruce Hehn).
+- **Pre-existing unrelated test failures:** `test_sermon_source_material_review` (import),
+  `test_speaker_profile_promotion` consolidation case, `test_leaf_evidence` stage-three cap.
+
 **2026-11-25 (later): wider-pool Jev round handed to Brian; question-level reuse approved.**
 - Brian runs `add-pool`, then `score-added --ceiling-usd 17.00` (about $11 for 491 sermons). Little reuse is
   expected: 589 of the 627 waiting sermons have no Jev answers anywhere (production only ran Gemma window passes), and
