@@ -80,13 +80,18 @@ def tables_text(report: Mapping, measures: Sequence[Mapping], fit_row: Mapping |
     lines.append('Preaching measures (his value; typical):')
     lines += [f"- {m['label']}: {m['value']}; typical {m['typical']}" for m in measures]
     if fit_row is not None and concerns is not None:
-        lines.append(f"The church's concerns ({concerns['church']}; 0 = typical; his sermons on the want side):")
+        lines.append(f"His scores on the church's concerns ({concerns['church']}). 0 is the typical preacher; a positive "
+                     'score is above typical, a negative score below:')
         for c in concerns['concerns']:
             if c['kind'] == 'want' and c['id'] in fit_row['wants']:
                 w = fit_row['wants'][c['id']]
-                score = 'n/a' if w['score'] is None else f"{w['score']:+.1f}"
-                lines.append(f"- {c['name']}: {score} ({w['breadth']['on_want_side']}/{w['breadth']['sermons']} sermons)"
-                             + (' — below the floor' if c['id'] in (fit_row.get('below_floor') or []) else ''))
+                if w['score'] is None:
+                    lines.append(f"- {c['name']}: not measured")
+                    continue
+                side = 'about typical' if abs(w['score']) < 0.05 else 'above typical' if w['score'] > 0 else 'below typical'
+                lines.append(f"- {c['name']}: {w['score']:+.1f}, {side}; {w['breadth']['on_want_side']} of "
+                             f"{w['breadth']['sermons']} sermons above typical"
+                             + ("; below this church's required minimum" if c['id'] in (fit_row.get('below_floor') or []) else ''))
     return '\n'.join(lines)
 
 

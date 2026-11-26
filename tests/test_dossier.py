@@ -32,7 +32,8 @@ class FakeTransport:
                           positions=[dict(question='Secret rapture?', stance='He rejects it.', sermons=[2]),
                                      dict(question='Ghost?', stance='None.', sermons=[])],
                           measure_notes=[dict(measure='Christ-centered', note='Matches the sermons.')],
-                          interview_checks=['Ask about mentoring.'], bottom_line='Conservative on Sabbath.')
+                          interview_checks=['Ask about mentoring.', 'Ask why his score is below the floor.'],
+                          bottom_line='Conservative on Sabbath.')
         return di.ChatResult(content=json.dumps(answer), reasoning='r', finish_reason='stop', model=self.policy.model,
                              input_tokens=1000, output_tokens=2000, usd=self.policy.cost(1000, 2000))
 
@@ -98,6 +99,7 @@ class RunTests(unittest.TestCase):
             self.assertIn('Ideology label', notes)                           # "Conservative" flagged, not edited
             self.assertIn('did not match the transcript: 2', notes)          # one invented quote per sermon dropped
             self.assertNotIn('Ideology label', text)                         # pipeline checks stay out of the dossier
+            self.assertIn('Measurement talk in reviewer-facing text', notes)  # a leaked score is flagged
             self.assertIn('Rank 1 of 1', text)
             self.assertIn('Not measurable in sermons: Administration', text)
             self.assertIn('# Across His Sermons', text)

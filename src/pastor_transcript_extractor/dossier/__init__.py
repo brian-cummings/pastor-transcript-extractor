@@ -29,6 +29,8 @@ PROFILE_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_us
                             output_cap=65536, reasoning_effort='high', timeout_seconds=1800.0)
 EXPECTED_OUTPUT_TOKENS = {'summary': 15000, 'profile': 30000}   # planning estimate only; the ledger reserves the cap
 JSON_FORMAT = {'type': 'json_object'}
+MEASUREMENT_TALK = re.compile(r'\b(scores?|scored|measured|measures?|floor|want side|z[- ]score|concern score|'
+                              r'below typical|above typical|the analysis)\b', re.I)
 IDEOLOGY_LABELS = re.compile(r'\b(liberal|conservative|progressive|fundamentalist|evangelical left|right[- ]wing|'
                              r'left[- ]wing|christian nationalist|woke|traditionalist|modernist)\b', re.I)
 
@@ -65,6 +67,9 @@ Rules:
 - Describe stances with what he says; never use ideology labels (liberal, conservative, progressive, fundamentalist,
   Christian nationalist and the like).
 - Name concrete things an interviewer should check (claims to verify, emphases to ask about).
+- Everything except "measure_notes" is read by the reviewer: there, never mention scores, measures, traits, floors,
+  the church's concerns as scored, or this analysis. Speak only about what he preaches. Put anything about the numbers
+  in "measure_notes" alone.
 Return JSON only:
 {"overview": "2 short paragraphs: who he comes across as and the idea that ties his preaching together",
  "preaching_style": "1 to 2 paragraphs: how his sermons are built and delivered, strengths and cautions",
@@ -75,7 +80,7 @@ Return JSON only:
  "interview_checks": ["specific things to verify or ask"],
  "bottom_line": "1 short paragraph"}"""
 
-PROFILE_PROMPT_VERSION = 'profile-v2-cross-sermon'
+PROFILE_PROMPT_VERSION = 'profile-v3-reader-facing'
 
 
 def digest(value: Any) -> str:
@@ -217,6 +222,10 @@ def check_profile(answer: Mapping, sermon_count: int) -> tuple[dict, list[str]]:
                    arcs=_cited(answer.get('arcs'), 'title', 'Arc', sermon_count, warnings),
                    positions=_cited(answer.get('positions'), 'question', 'Position', sermon_count, warnings),
                    measure_notes=[m for m in answer.get('measure_notes') or [] if m.get('measure') and m.get('note')])
+    reader = {k: v for k, v in answer.items() if k != 'measure_notes'}
+    leaks = sorted({m.group(0).lower() for m in MEASUREMENT_TALK.finditer(json.dumps(reader, ensure_ascii=False))})
+    if leaks:
+        warnings.append(f"Measurement talk in reviewer-facing text despite the rule: {', '.join(leaks)}")
     labels = sorted({m.group(0).lower() for m in IDEOLOGY_LABELS.finditer(json.dumps(answer, ensure_ascii=False))})
     if labels:
         warnings.append(f"Ideology label(s) in the write-up despite the rule: {', '.join(labels)}")
