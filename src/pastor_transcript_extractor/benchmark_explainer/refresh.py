@@ -462,7 +462,27 @@ def render(name: str, rows: Mapping[str, Mapping], comparison: Mapping, names: M
         lines.append(f"| {key} | {title} | {names.get(r['pastor'], r['pastor'])} | {r['outcome']} | {span(r['before']['window'])} | "
                      f"{span(after.get('window'))} | {share(r['before']['outside_window_share'])} | "
                      f"{share(after.get('outside_window_share'))} | {_status_cell(r)} |")
+    short = short_windows(rows)
+    if short:
+        lines += ['', f'## Short windows to review ({len(short)})', '',
+                  f'New windows under {SHORT_WINDOW_SECONDS / 60:.0f} minutes. Kept, not dropped: a message split by hymns '
+                  'can resolve to one piece (pilot-1, 1284). Check each against its recording.', '']
+        lines += [f"- {key} ({names.get(rows[key]['pastor'], rows[key]['pastor'])}): {span(rows[key]['after']['window'])}, "
+                  f"before {span(rows[key]['before']['window'])}" for key in short]
     return '\n'.join(lines) + '\n'
+
+
+SHORT_WINDOW_SECONDS = 15 * 60   # fixed 2026-11-26 after pilot-1 (1284): review, never an automatic drop
+
+
+def short_windows(rows: Mapping[str, Mapping]) -> list[str]:
+    """Kept recordings whose new window is under 15 minutes."""
+    out = []
+    for key in sorted(rows, key=int):
+        w = (rows[key].get('after') or {}).get('window')
+        if rows[key]['outcome'] == 'stale' and w and w['end_seconds'] - w['start_seconds'] < SHORT_WINDOW_SECONDS:
+            out.append(key)
+    return out
 
 
 # ---- refresh-replay (free) ------------------------------------------------------------------------------------------

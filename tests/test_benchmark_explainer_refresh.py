@@ -383,3 +383,11 @@ class ReplayCheckTests(unittest.TestCase):
         self.assertEqual(self.judge(v3=dict(tier='high', start_seconds=160.0, end_seconds=900.0, refused=0))['verdict'], 'FAIL')
         self.assertEqual(self.judge(v1=dict(tier='medium', start_seconds=1.0, end_seconds=2.0, refused=1))['verdict'], 'FAIL')
         self.assertEqual(self.judge(v2=dict(tier='medium', start_seconds=1.0, end_seconds=2.0, refused=0))['verdict'], 'FAIL')
+
+
+class ShortWindowTests(unittest.TestCase):
+    def test_only_kept_windows_under_15_minutes_are_listed(self):
+        w = lambda a, b: dict(window=dict(start_seconds=a, end_seconds=b))
+        rows = {'1': dict(outcome='stale', after=w(0.0, 420.0)), '2': dict(outcome='stale', after=w(0.0, 1800.0)),
+                '3': dict(outcome='jev_unresolved', before=w(0.0, 300.0)), '4': dict(outcome='dropped', after=w(0.0, 60.0))}
+        self.assertEqual(refresh.short_windows(rows), ['1'])
