@@ -8,6 +8,8 @@ What lives here, once:
   retries: a caller's bounded retry is its own decision);
 - the worst-case cost of a request (its input estimate plus the whole output cap, which a reasoning model can spend
   entirely on thinking), so a ledger can reserve before sending, and the actual cost from reported usage;
+- a per-model limit on requests in flight, like Jev's workers (`PTE_DEEPINFRA_WORKERS` or `deepinfra_concurrency`;
+  at most the account's 200 per model);
 - fatal-error detection: a bad key, a refused permission, an unpaid account or an unknown model would fail every later
   request too, so the first one trips a process-wide stop (`DeepInfraFatalError`) and later requests raise at once.
 
@@ -19,6 +21,7 @@ fingerprinted by frozen packets) and stay as they are; tests fail on any other D
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
 import json
@@ -28,6 +31,11 @@ from typing import Any, Callable, Mapping, Sequence
 
 ENDPOINT = 'https://api.deepinfra.com/v1/openai/chat/completions'
 CHARACTERS_PER_TOKEN = 3.6     # conservative estimate for reservations; billing uses reported usage
+# DeepInfra requests kept in flight per model, like Jev's PTE_JEV_WORKERS: set per process with PTE_DEEPINFRA_WORKERS
+# or `deepinfra_concurrency`; 1 is one at a time. Brian's account allows 200 concurrent requests per model. Paid steps
+# reserve each request's worst case first, so the ceiling must cover workers x that worst case.
+MAX_DEEPINFRA_WORKERS = 200
+_workers = int(os.environ.get('PTE_DEEPINFRA_WORKERS', '1'))
 
 
 class DeepInfraFatalError(RuntimeError):
@@ -77,6 +85,34 @@ class ChatResult:
 
 _lock = threading.Lock()
 _tripped: DeepInfraFatalError | None = None
+_slots: dict[str, threading.BoundedSemaphore] = {}
+
+
+def deepinfra_workers() -> int:
+    return _workers
+
+
+@contextmanager
+def deepinfra_concurrency(workers: int):
+    global _workers
+    if not 1 <= workers <= MAX_DEEPINFRA_WORKERS:
+        raise ValueError(f'DeepInfra workers must be 1 to {MAX_DEEPINFRA_WORKERS}')
+    with _lock:
+        previous, _workers = _workers, workers
+        _slots.clear()
+    try:
+        yield
+    finally:
+        with _lock:
+            _workers = previous
+            _slots.clear()
+
+
+def _slot(model: str) -> threading.BoundedSemaphore:
+    with _lock:
+        if model not in _slots:
+            _slots[model] = threading.BoundedSemaphore(_workers)
+        return _slots[model]
 
 
 def raise_if_tripped() -> None:
@@ -140,7 +176,10 @@ class DeepInfraTransport:
 
     def chat(self, messages: Sequence[Mapping[str, str]], *, response_format: Mapping | None = None) -> ChatResult:
         raise_if_tripped()
-        status, text = self._post(self.body(messages, response_format), key=self._key, timeout=self.policy.timeout_seconds)
+        with _slot(self.policy.model):     # at most `deepinfra_workers()` requests in flight for this model
+            raise_if_tripped()
+            status, text = self._post(self.body(messages, response_format), key=self._key,
+                                      timeout=self.policy.timeout_seconds)
         if status != 200:
             if is_fatal_status(status, text):
                 raise trip(DeepInfraFatalError(f'DeepInfra HTTP {status}: {text[:300]}'))

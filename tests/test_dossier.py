@@ -77,11 +77,14 @@ class RunTests(unittest.TestCase):
                     mock.patch.object(runner.values, 'reference_scales', return_value={}):
                 estimate = runner.run(base, concerns_path, min_sermons=1, check_only=True, echo=lambda *_: None)
                 self.assertEqual((estimate['summary_requests'], estimate['profile_requests']), (2, 1))
-                result = runner.run(base, concerns_path, min_sermons=1, ceiling_usd=Decimal('2'), echo=lambda *_: None,
-                                    transport_for=lambda policy: FakeTransport(policy, calls))
+                with di.deepinfra_concurrency(4):             # summaries in parallel, like Jev workers
+                    result = runner.run(base, concerns_path, min_sermons=1, ceiling_usd=Decimal('2'), echo=lambda *_: None,
+                                        transport_for=lambda policy: FakeTransport(policy, calls))
                 again = runner.run(base, concerns_path, min_sermons=1, ceiling_usd=Decimal('2'), echo=lambda *_: None,
                                    transport_for=lambda policy: FakeTransport(policy, calls))
-            self.assertEqual(calls, ['low', 'low', 'high'])                 # the rerun was served from the cache
+            self.assertEqual(sorted(calls), ['high', 'low', 'low'])         # the rerun was served from the cache
+            saved = json.loads((Path(result['written'][0]).parent / 'dossier.json').read_text())
+            self.assertEqual([s['title'] for s in saved['summaries']], ['First', 'Second'])   # sermon order kept
             self.assertEqual(again['requests'], 0)
             text = Path(result['written'][0]).read_text()
             self.assertIn('# Sermon Summaries', text)

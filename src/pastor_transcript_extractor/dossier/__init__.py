@@ -15,6 +15,7 @@ from decimal import Decimal
 import hashlib
 import json
 import re
+import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -121,6 +122,7 @@ class Caller:
     def __init__(self, cache_root: Path, ledger, transport_for: Callable[[ChatPolicy], Any]):
         self.cache_root, self.ledger, self.transport_for = cache_root, ledger, transport_for
         self.requests, self.failures, self._transports = 0, [], {}
+        self._lock = threading.Lock()    # calls run on several threads (deepinfra_workers)
 
     def key(self, kind: str, policy: ChatPolicy, messages: Sequence[Mapping]) -> str:
         return digest(dict(version=VERSION, kind=kind, model=policy.model, reasoning_effort=policy.reasoning_effort,
@@ -134,28 +136,31 @@ class Caller:
         hit = self.cached(kind, policy, messages)
         if hit is not None:
             return hit
-        entry = f'dossier/{kind}/{label}/{self.ledger.entry_count(f"dossier/{kind}/{label}/")}'
-        self.ledger.reserve(entry, 'dossier', policy.worst_case(messages), model=policy.model, kind=kind)
-        self.requests += 1
-        transport = self._transports.get(policy) or self._transports.setdefault(policy, self.transport_for(policy))
+        with self._lock:
+            entry = f'dossier/{kind}/{label}/{self.ledger.entry_count(f"dossier/{kind}/{label}/")}'
+            self.ledger.reserve(entry, 'dossier', policy.worst_case(messages), model=policy.model, kind=kind)
+            self.requests += 1
+            if policy not in self._transports:
+                self._transports[policy] = self.transport_for(policy)
+            transport = self._transports[policy]
         try:
             result = transport.chat(messages, response_format=JSON_FORMAT)
         except OutputCapReached as error:
             self._resolve(entry, error.result)
-            self.failures.append(dict(kind=kind, label=label, error=str(error)))
+            self._fail(kind, label, error)
             return None
         except DeepInfraFatalError:
             self.ledger.resolve(entry, actual_usd=None, error='fatal')
             raise
         except DeepInfraRequestError as error:
             self.ledger.resolve(entry, actual_usd=None, error=type(error).__name__)
-            self.failures.append(dict(kind=kind, label=label, error=str(error)))
+            self._fail(kind, label, error)
             return None
         self._resolve(entry, result)
         try:
             answer = parse_json(result.content)
         except DeepInfraRequestError as error:   # paid for, but unusable: recorded, never retried here
-            self.failures.append(dict(kind=kind, label=label, error=str(error)))
+            self._fail(kind, label, error)
             return None
         record = dict(answer=answer, model=result.model, input_tokens=result.input_tokens,
                       output_tokens=result.output_tokens, usd=str(result.usd) if result.usd is not None else None)
@@ -163,6 +168,10 @@ class Caller:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding='utf-8')
         return record
+
+    def _fail(self, kind: str, label: str, error: Exception) -> None:
+        with self._lock:
+            self.failures.append(dict(kind=kind, label=label, error=str(error)))
 
     def _resolve(self, entry: str, result) -> None:
         if result.usd is not None:

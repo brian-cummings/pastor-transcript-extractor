@@ -75,5 +75,39 @@ class SingleInterfaceTests(unittest.TestCase):
         self.assertEqual(senders - FROZEN_DEEPINFRA_SENDERS - {'deepinfra_transport.py'}, set())
 
 
+
+class ConcurrencyTests(unittest.TestCase):
+    def setUp(self):
+        di.reset()
+
+    def test_requests_in_flight_never_exceed_the_worker_count(self):
+        import threading
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        state = dict(active=0, peak=0)
+        guard = threading.Lock()
+
+        def slow(body, *, key, timeout):
+            with guard:
+                state['active'] += 1
+                state['peak'] = max(state['peak'], state['active'])
+            time.sleep(0.02)
+            with guard:
+                state['active'] -= 1
+            return ok()
+
+        with di.deepinfra_concurrency(3):
+            transport = di.DeepInfraTransport(POLICY, post=slow)
+            with ThreadPoolExecutor(10) as pool:
+                list(pool.map(lambda _: transport.chat([]), range(12)))
+            self.assertEqual(di.deepinfra_workers(), 3)
+        self.assertEqual(state['peak'], 3)
+
+    def test_the_account_limit_is_enforced(self):
+        with self.assertRaises(ValueError):
+            with di.deepinfra_concurrency(201):
+                pass
+
+
 if __name__ == '__main__':
     unittest.main()

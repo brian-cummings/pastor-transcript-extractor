@@ -19,16 +19,21 @@ def dossier(base_dir: Path = typer.Option(..., '--base-dir', help='Application b
             compare: Path | None = typer.Option(None, '--compare', exists=True, dir_okay=False,
                                                 help='Reference summary Markdown: summarize only its sermons and write COMPARISON.md (one --profile-id).'),
             ceiling_usd: str = typer.Option('6.00', '--ceiling-usd', help='Dollar ceiling for this run, reserved per request.'),
-            check_only: bool = typer.Option(False, '--check-only', help='Estimate requests and cost; sends nothing.')):
+            check_only: bool = typer.Option(False, '--check-only', help='Estimate requests and cost; sends nothing.'),
+            workers: int = typer.Option(8, '--workers', min=1, max=200,
+                                        help='DeepInfra requests in flight at once (1 to 200; your account allows 200 per model). '
+                                             'The ceiling must cover workers x one request\'s worst case. Also settable with PTE_DEEPINFRA_WORKERS.')):
     """A reviewer's dossier per pastor: sermon summaries, preaching profile, computed fit and interview checks."""
+    from ...deepinfra_transport import deepinfra_concurrency
     from ...dossier import runner
     try:
         ceiling = Decimal(ceiling_usd)
     except InvalidOperation as error:
         raise typer.BadParameter(f'--ceiling-usd must be a dollar amount: {ceiling_usd!r}') from error
     try:
-        result = runner.run(base_dir, concerns, top=top, min_sermons=min_sermons, profile_ids=profile_id,
-                            compare=compare, ceiling_usd=ceiling, check_only=check_only, echo=typer.echo)
+        with deepinfra_concurrency(workers):
+            result = runner.run(base_dir, concerns, top=top, min_sermons=min_sermons, profile_ids=profile_id,
+                                compare=compare, ceiling_usd=ceiling, check_only=check_only, echo=typer.echo)
     except ERRORS as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(json.dumps(result, indent=2, default=str))

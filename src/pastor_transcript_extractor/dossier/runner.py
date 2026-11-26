@@ -3,7 +3,9 @@
 with COMPARISON.md beside the reference summaries)."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import threading
 from decimal import Decimal
 import json
 import re
@@ -13,6 +15,7 @@ from typing import Callable, Mapping, Sequence
 from ..benchmark_explainer import data, render as explainer_render, runner as explainer, values
 from ..bound_claims.common import ensure_outside_repository, read_json, watch_url, write_json
 from ..church_fit import reading
+from ..deepinfra_transport import deepinfra_workers
 from ..pastor_report import assemble
 from . import (PROFILE_POLICY, SUMMARY_POLICY, VERSION, Caller, check_profile, expected_usd, profile_messages,
                summary_messages, verify_quotes)
@@ -123,21 +126,34 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
                                            + len(plans) * PROFILE_POLICY.cost(25000, 30000), 2)),
                     words_sent_share=round(sum(i['built']['stats']['words_sent'] for p in plans for i in p['items'])
                                            / max(1, sum(i['built']['stats']['words'] for p in plans for i in p['items'])), 2),
-                    ceiling_usd=str(ceiling_usd), output=str(target))
+                    ceiling_usd=str(ceiling_usd), workers=deepinfra_workers(), output=str(target))
     if check_only:
         return estimate
 
+    in_flight = SUMMARY_POLICY.worst_case(max((i['messages'] for p in plans for i in p['items']), key=lambda m: len(str(m)),
+                                              default=[])) * deepinfra_workers()
+    if pending and in_flight > ceiling_usd:
+        raise ValueError(f'{deepinfra_workers()} workers can hold ${in_flight:.2f} of worst-case reservations at once, '
+                         f'more than the ${ceiling_usd} ceiling; lower --workers or raise --ceiling-usd')
     run_dir = target / 'runs' / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     run_dir.mkdir(parents=True, exist_ok=True)
     caller.ledger = PilotLedger(run_dir / 'ledger.json', ceiling_usd=ceiling_usd,
                                 ceiling_attempts=len(pending) + len(plans) + 2, journal=True)
-    written = []
+    written, progress = [], threading.Lock()
     try:
         for plan in plans:
             pastor = plan['pastor']
-            summaries, dropped_quotes = [], 0
-            for number, item in enumerate(plan['items'], 1):
+            summaries, dropped_quotes, done = [], 0, [0]
+            def summarize(item):
                 record = caller.call('summary', SUMMARY_POLICY, item['messages'], f"v{item['sermon']['video_id']}")
+                with progress:
+                    done[0] += 1
+                    echo(f"{names[pastor]}: sermon {done[0]}/{len(plan['items'])} ({caller.requests} requests; "
+                         f"ledger ${caller.ledger.committed_usd()})")
+                return record
+            with ThreadPoolExecutor(max_workers=deepinfra_workers()) as pool:
+                records = list(pool.map(summarize, plan['items']))   # results stay in sermon order
+            for item, record in zip(plan['items'], records):
                 if record is None:
                     continue
                 answer = record['answer']
@@ -147,8 +163,6 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
                                       key_points=answer.get('key_points', []), uncertain=answer.get('uncertain', ''),
                                       quotes=kept, dropped_quotes=dropped, input_stats=item['built']['stats'],
                                       usd=record.get('usd')))
-                echo(f"{names[pastor]}: sermon {number}/{len(plan['items'])} ({caller.requests} requests; "
-                     f"ledger ${caller.ledger.committed_usd()})")
             report = assemble(pastor, sermons, scored, measured, table, dimensions, fit)
             measures = measure_rows(pastor, table, scales)
             profile = None
