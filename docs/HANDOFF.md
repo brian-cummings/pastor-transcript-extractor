@@ -52,7 +52,10 @@
   reproduce some saved top10-1/risk-1 windows even under v13 (316, 318, 397, 1215, 484 identical under both; 318 saved
   a window, replay says low; 245 needs a request under v13). Do not use top10-1 or risk-1 as replay baselines for a
   future locator change until explained; pilot-1 remains valid. Future refreshes use v14 (pool mixes v13/v14 windows).
-- **Next:** re-apply 4575 as run `jaldin-1` (handed to Brian); then a lighter leak-risk check (see chat proposal).
+- **jaldin-1:** 4575 re-applied (53.5-87.5 min, 0% outside; Jaldin -0.01, stays #5). The top 10 is now fully
+  refreshed. **refresh-risk revised (`33da6a4`, spec §18.3):** bounds from the largest rise (0.34 want fit, 1.62
+  floor); share scaling tried and rejected. At risk: Shultz (p185, #44, W2 -0.21, 2 sermons, ~$0.12), handed to Brian
+  as `risk-2`. Not settled by refreshing: Korp (#13, v46), Jagitsch (#43, v351). The simulation is deferred.
 
 **2026-11-26 (late night): refresh built (spec §18); pilot planned, not run.** Commits `592e7d2` (transport usage
 observer), `06454a7` (staleness guard), `e0fb989` (`refresh`), `15c00c9` (`refresh-report`), `fb59e83` (fatal Jev errors no longer become fallback
