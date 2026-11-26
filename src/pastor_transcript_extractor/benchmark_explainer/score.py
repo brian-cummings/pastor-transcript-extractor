@@ -25,7 +25,7 @@ from .. import jev_transport
 from ..sermon_classifier_typesafe import TypeSafeBlockCache
 from ..thought_units import arms, public_set
 
-MODEL = 'jev-1.13.0'
+from ..inference_defaults import DEFAULT_TYPESAFE_MODEL as MODEL   # the one pinned Jev model
 CEILING_USD = Decimal('15.00')
 EXTRA_ATTEMPTS = 6
 MAX_INVOCATIONS = 2   # the run, plus one resume after an interruption or failed calls (a bounded retry)

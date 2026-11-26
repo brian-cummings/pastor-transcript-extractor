@@ -21,7 +21,7 @@ from pastor_transcript_extractor import jev_transport
 
 PROMOTION_EVIDENCE_VERSION = "profile_promotion_evidence_v2"
 PROMOTION_QUESTION_VERSION = "profile-promotion-same-principal-speaker-noul-v2"
-DEFAULT_TYPESAFE_MODEL = "jev-1.13.0"
+from pastor_transcript_extractor.inference_defaults import DEFAULT_TYPESAFE_MODEL  # the one pinned Jev model
 MAX_METADATA_TEXT = 1_200
 MAX_TRANSCRIPT_EXCERPTS = 3
 MAX_TRANSCRIPT_EXCERPT_TEXT = 360

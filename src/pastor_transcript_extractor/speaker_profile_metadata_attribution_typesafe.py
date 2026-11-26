@@ -28,7 +28,7 @@ from pastor_transcript_extractor import jev_transport
 TYPESAFE_ATTRIBUTION_VERSION = "profile_metadata_attribution_typesafe_v3"
 TYPESAFE_QUESTION_VERSION = "profile-metadata-role-choice-v3"
 TYPESAFE_POLICY_VERSION = "profile-metadata-grounded-policy-v2"
-DEFAULT_TYPESAFE_MODEL = "jev-1.13.0"
+from pastor_transcript_extractor.inference_defaults import DEFAULT_TYPESAFE_MODEL  # the one pinned Jev model
 DEFAULT_CONFIDENCE_THRESHOLD = 0.70
 DEFAULT_SPEAKER_PROBABILITY_THRESHOLD = 0.70
 _CHOICES = frozenset({"sermon_speaker", "other_person", "not_a_person", "ambiguous"})
