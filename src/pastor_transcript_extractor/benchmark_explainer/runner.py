@@ -359,6 +359,27 @@ def run_refresh(base_dir: Path, *, run: str, profile_ids: list[int], video_ids: 
                        drop=lambda ids: sermon_decide(base_dir, ids, 'drop'), state=state, echo=echo)
 
 
+def refresh_report(base_dir: Path, *, run: str, concerns_path: Path) -> Path:
+    """Free: church fit before (archived scores) and after (current) for the run's profiles, and its recordings."""
+    from ..church_fit import reading
+    from . import refresh
+    out, database, sermons, scored, measured, dimensions, table = _loaded(base_dir)
+    folder = out / refresh.REFRESH_DIR / run
+    rows = _need(folder / 'rows.json', f'refresh --run {run}')
+    concerns = read_json(concerns_path)
+    after = reading(concerns, sermons, scored, measured, table)
+    before_sermons, scored_b, measured_b = refresh.before_inputs(folder, rows, sermons, scored, measured)
+    table_b = values.pastor_values(scored_b, measured_b, before_sermons, values.jev_dimensions(scored_b.values()))
+    before = reading(concerns, before_sermons, scored_b, measured_b, table_b)
+    saved_path = out.parent / 'church-fit' / concerns['version'] / 'fit.json'
+    profiles = sorted({r['pastor'] for r in rows.values()})
+    comparison = refresh.compare(concerns, before, after, profiles, read_json(saved_path) if saved_path.exists() else None)
+    names = data.pastor_names(database, profiles)
+    write_json(folder / 'report.json', comparison | dict(run=run, concerns=concerns['version'], names=names))
+    (folder / 'REPORT.md').write_text(refresh.render(run, rows, comparison, names))
+    return folder / 'REPORT.md'
+
+
 # ---- Christian nationalism indicators (section 16) ----------------------------------------------------------------
 
 def run_nationalism_probe(base_dir: Path, *, ceiling_usd: str) -> dict:

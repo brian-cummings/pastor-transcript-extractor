@@ -240,3 +240,89 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
     if len(rows) == len(planned) and not result['failed']:
         write_json(folder / 'result.json', result)
     return result
+
+
+# ---- refresh-report (free) ------------------------------------------------------------------------------------------
+
+MOVE_THRESHOLD = 0.2   # fixed before any refresh ran (2026-11-26): a want-fit change above this, or a floor change, counts
+
+
+def before_inputs(folder: Path, rows: Mapping[str, Mapping], sermons: list[dict], scored: Mapping[int, Mapping],
+                  measured: Mapping[int, Mapping]) -> tuple[list[dict], dict, dict]:
+    """The pool as it was before this run: archived signals and measures for refreshed sermons, dropped ones restored."""
+    done = {int(k): r for k, r in rows.items() if r['outcome'] != 'failed'}
+    before_sermons = list(sermons) + [dict(video_id=v, pastor=r['pastor'],
+                                           extraction_path=str(folder / 'archive' / f'v{v}' / 'proposed.json'))
+                                      for v, r in sorted(done.items()) if r['outcome'] == 'dropped']
+    scored_b, measured_b = dict(scored), dict(measured)
+    for video in done:
+        archived = folder / 'archive' / f'v{video}'
+        if (archived / 'signals.json').exists():
+            scored_b[video] = read_json(archived / 'signals.json')
+        old = read_json(archived / 'measured.json') if (archived / 'measured.json').exists() else None
+        if old is not None:
+            measured_b[video] = old
+    return before_sermons, scored_b, measured_b
+
+
+def compare(concerns: Mapping, before: Mapping, after: Mapping, profiles: list[str], saved: Mapping | None) -> dict:
+    """Per refreshed profile: want fit, rank and floor before and after, and the fixed move rule."""
+    rows = []
+    for pastor in profiles:
+        b, a = before['pastors'].get(pastor), after['pastors'].get(pastor)
+        fit_b, fit_a = (b or {}).get('want_fit'), (a or {}).get('want_fit')
+        change = None if fit_b is None or fit_a is None else round(fit_a - fit_b, 3)
+        floor_b, floor_a = (b or {}).get('below_floor'), (a or {}).get('below_floor')
+        moved = (change is None and (b is None) != (a is None)) or (change is not None and abs(change) > MOVE_THRESHOLD) \
+            or bool(floor_b) != bool(floor_a)
+        rows.append(dict(pastor=pastor, sermons_before=(b or {}).get('sermons'), sermons_after=(a or {}).get('sermons'),
+                         want_fit_before=fit_b, want_fit_after=fit_a, change=change,
+                         rank_before=(b or {}).get('rank'), rank_after_provisional=(a or {}).get('rank'),
+                         below_floor_before=floor_b, below_floor_after=floor_a, moved=moved,
+                         concerns={cid: dict(before=(b or {}).get('wants', {}).get(cid, {}).get('score'),
+                                             after=(a or {}).get('wants', {}).get(cid, {}).get('score'))
+                                   for cid in [c['id'] for c in concerns['concerns'] if c['kind'] == 'want']}))
+    reproduces = None
+    if saved is not None:
+        reproduces = all(before['pastors'].get(p, {}).get('rank') == saved['pastors'].get(p, {}).get('rank')
+                         for p in saved['pastors'])
+    return dict(threshold=MOVE_THRESHOLD, profiles=rows, moved=[r['pastor'] for r in rows if r['moved']],
+                verdict=('the leak moves the ranking: the full reclassification is justified' if any(r['moved'] for r in rows)
+                         else 'the leak does not move these profiles: the full run can wait for question-level reuse'),
+                before_reproduces_saved_reading=reproduces)
+
+
+def _fmt(value, digits=2):
+    return '—' if value is None else (f'{value:+.{digits}f}' if isinstance(value, float) else str(value))
+
+
+def render(name: str, rows: Mapping[str, Mapping], comparison: Mapping, names: Mapping[str, str]) -> str:
+    lines = [f'# Refresh {name}: before and after', '',
+             'Ranks after are provisional: pastors outside this run still have scores from local-LLM classifications. '
+             f"Rule fixed in advance: a profile moved if its want fit changed by more than {comparison['threshold']} or it "
+             'crossed the floor.', '', f"**Result:** {comparison['verdict']}.", '']
+    if comparison['before_reproduces_saved_reading'] is not None:
+        lines += [f"Rebuilt 'before' reading reproduces the saved church-fit ranks: "
+                  f"{'yes' if comparison['before_reproduces_saved_reading'] else 'NO (other inputs changed since; read with care)'}.", '']
+    lines += ['## Profiles', '', '| Profile | Sermons | Want fit before | After | Change | Rank before | After (provisional) | Floor before | After | Moved |',
+              '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
+    for r in comparison['profiles']:
+        lines.append(f"| {names.get(r['pastor'], r['pastor'])} | {r['sermons_before']} → {r['sermons_after']} | "
+                     f"{_fmt(r['want_fit_before'])} | {_fmt(r['want_fit_after'])} | {_fmt(r['change'])} | "
+                     f"{_fmt(r['rank_before'])} | {_fmt(r['rank_after_provisional'])} | "
+                     f"{', '.join(r['below_floor_before'] or []) or 'meets'} | {', '.join(r['below_floor_after'] or []) or 'meets'} | "
+                     f"{'yes' if r['moved'] else 'no'} |")
+    lines += ['', '## Recordings', '', '| Video | Profile | Outcome | Window before | Window after | Outside before | Outside after | Status after |',
+              '| --- | --- | --- | --- | --- | --- | --- | --- |']
+
+    def span(w):
+        return '—' if not w else f"{w['start_seconds'] / 60:.1f}-{w['end_seconds'] / 60:.1f} min"
+
+    for key in sorted(rows, key=int):
+        r = rows[key]
+        after = r.get('after') or {}
+        share = lambda x: '—' if x is None else f'{x:.0%}'
+        lines.append(f"| {key} | {names.get(r['pastor'], r['pastor'])} | {r['outcome']} | {span(r['before']['window'])} | "
+                     f"{span(after.get('window'))} | {share(r['before']['outside_window_share'])} | "
+                     f"{share(after.get('outside_window_share'))} | {after.get('status') or r.get('error', '')} |")
+    return '\n'.join(lines) + '\n'

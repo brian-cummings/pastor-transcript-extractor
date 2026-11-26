@@ -162,5 +162,40 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(second['failed'], 0)
 
 
+class CompareTests(unittest.TestCase):
+    CONCERNS = dict(concerns=[dict(id='W1', kind='want', floor=True), dict(id='A1', kind='avoid')])
+
+    @staticmethod
+    def reading(**fits):
+        return dict(pastors={p: dict(sermons=4, want_fit=f, rank=i + 1, below_floor=floor, wants={'W1': dict(score=f)})
+                             for i, (p, (f, floor)) in enumerate(fits.items())})
+
+    def test_small_changes_do_not_count_and_the_saved_reading_is_checked(self):
+        before = self.reading(p1=(1.0, []), p2=(0.5, []))
+        after = self.reading(p1=(1.15, []), p2=(0.45, []))
+        result = refresh.compare(self.CONCERNS, before, after, ['p1', 'p2'], saved=before)
+        self.assertEqual(result['moved'], [])
+        self.assertTrue(result['before_reproduces_saved_reading'])
+        self.assertIn('can wait', result['verdict'])
+
+    def test_a_large_change_or_a_floor_crossing_counts(self):
+        before = self.reading(p1=(1.0, []), p2=(0.5, []))
+        after = self.reading(p1=(0.7, []), p2=(0.45, ['W1']))
+        result = refresh.compare(self.CONCERNS, before, after, ['p1', 'p2'], saved=None)
+        self.assertEqual(result['moved'], ['p1', 'p2'])
+        self.assertIn('justified', result['verdict'])
+
+    def test_before_restores_archived_scores_and_dropped_sermons(self):
+        folder = Path(tempfile.mkdtemp())
+        write(folder / 'archive' / 'v3' / 'signals.json', {'old': 3})
+        write(folder / 'archive' / 'v3' / 'measured.json', {'F:sermon_minutes': 9})
+        rows = {'3': dict(pastor='p7', outcome='dropped'), '5': dict(pastor='p7', outcome='failed')}
+        sermons, scored, measured = refresh.before_inputs(folder, rows, [dict(video_id=1, pastor='p7')], {1: {'new': 1}},
+                                                          {1: {}})
+        self.assertEqual([s['video_id'] for s in sermons], [1, 3])
+        self.assertEqual(scored[3], {'old': 3})
+        self.assertEqual(measured[3], {'F:sermon_minutes': 9})
+
+
 if __name__ == '__main__':
     unittest.main()

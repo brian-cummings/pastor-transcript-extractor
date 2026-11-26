@@ -101,6 +101,15 @@ def refresh(base_dir: Path = BASE,
           check_only=check_only, echo=typer.echo)
 
 
+@app.command('refresh-report')
+def refresh_report(base_dir: Path = BASE,
+                   run: str = typer.Option(..., '--run', help='The refresh run to report on.'),
+                   concerns: Path = typer.Option(..., '--concerns', help='Church concerns JSON, for example <base>/evaluation/church-concerns/peachtree-hills-v4.json.')):
+    """Free: after refresh and score-added, church fit before and after for the run's profiles, its recordings' windows, and the fixed move rule."""
+    from ...benchmark_explainer import runner
+    _call(runner.refresh_report, base_dir, run=run, concerns_path=concerns)
+
+
 @app.command('nationalism-probe')
 def nationalism_probe(base_dir: Path = BASE,
                       ceiling_usd: str = typer.Option('0.05', '--ceiling-usd', help='Dollar ceiling for the sample-passage check (its own ledger).')):
