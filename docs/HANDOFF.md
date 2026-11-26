@@ -51,6 +51,21 @@
   Michael, Wamack, Waters, Dustin Hall, and David Tenold (new, moderate: meets the high wants, but his distinctive
   emphasis is prophecy, 21% of blocks — whether that suits Peachtree is Brian's call). Thin samples still lead overall
   (Battle, Jaldin, Brantley: 4 sermons each). v4 is the current reading.
+- **Reviewer dossier (built; calibration run pending).** Modelled on Brian's ChatGPT file
+  `~/Downloads/Henry Johnson — Sermon Summaries & Preaching Profile.md`. Built in order: `deepinfra_transport`
+  (`5ae8c34`; one DeepInfra interface for new code, same contract as `jev_transport`; the frozen senders
+  `deepinfra_requests.py` and `deepinfra_streaming.py` stay as named exceptions), `dossier/sermon_input.py` (`d0a3cdf`;
+  block outline from saved topics/leaves plus text only for salvation/ask/public-life blocks, each topic's strongest
+  block and the ends: 35% of Henry Johnson's words), and `pte analysis dossier` (`01f87d5`). Model DeepSeek V4 Pro:
+  summaries reasoning low with a 32k output cap, profile reasoning high with 64k (Brian: thinking consumes output;
+  8k is not enough); a capped response is a costed failure, never retried larger. Calibration acceptance (fixed
+  first): at least 15 of 17 Henry Johnson sermons state the reference's main point or a transcript passage justifies
+  the difference; no profile claim without a cited sermon. Note: church fit puts Henry Johnson below the W2 floor
+  (#62) while the reference calls him "strongly grace-oriented" — the calibration should explain that.
+  Calibration: `pte analysis dossier --base-dir <base> --concerns <base>/evaluation/church-concerns/peachtree-hills-v4.json
+  --profile-id 139 --compare "<Downloads>/Henry Johnson — Sermon Summaries & Preaching Profile.md" --ceiling-usd 2.00`
+  (about $0.95). Then, only if it passes: the same without `--profile-id/--compare` and `--ceiling-usd 6.00` for the
+  top 5 (about $3.64).
 - **Sermon rule and recording-format audit.** Brian's rule: one principal speaker preaching; seminars in.
   `pte reclassify --gate-only` (report-only, question `recording-program-format-v1`, two Nouls) passed its frozen
   check set 20/20, 0/5, 0/26 and audited 2,125 accepted recordings ($0.06): 114 out, 570 review. Transcript reading
