@@ -14,6 +14,15 @@ matches; attachments need review or an approved assignment policy. All 930 have 
 review/attach proposals (or decide on an assignment policy), name unnamed profiles (`analyze-profile-metadata`),
 `pte analysis backfill`, `add-pool`, then check-only Jev refresh/scoring estimate (likely $25-50 for several hundred
 new sermons). Vyhmeister's 70 named 2022-23 videos were intentionally never downloaded.
+- **Machine assignments now count for profile analysis (`b3ca122`, Brian: "build the machine assignment change").**
+  `resolve_profile_sermon_scope` = reviewed members + active machine assignments; reviewed attach elsewhere or detach
+  here wins; revoked drops out at the next backfill. Exemplars, exports, review unchanged. No current profile changes
+  (0 active; the 90 confirmed already have reviewed attachments). Track record before this: 90 confirmed, 0
+  contradicted, 156 revoked as stale. Name conflicts are rare (1 of 2,675 latest results, a misspelling now routed to
+  variant approval); the binding limit is the 2-exemplar voice bar (1,728 insufficient evidence). **Still to do:**
+  after the run, check the human-on-loop policy pins (association policy sha, model fingerprint) against the v10
+  results; activate with `pte identity run --all --apply-automatic`; spot-check a random 20 activated assignments
+  (stop at >=2 wrong; investigate 1) before backfill and add-pool.
 
 **2026-11-26 (night): pastor eligibility tracking built.** One JSON per church search,
 `<base>/evaluation/eligibility/peachtree-hills.json` (church = concerns version without `-vN`); no entry = eligible.
