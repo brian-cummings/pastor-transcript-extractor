@@ -506,6 +506,18 @@ def report(base_dir: Path) -> Path:
     pair = values.pair_distance_percentile('b65', 'b66', stable, table) if stable and {'b65', 'b66'} <= set(table) else None
     result = render.verdicts(explanations, marks, ranks, pair, read_json(out / 'score.json'))
     names = data.pastor_names(database, sorted(table))
+    provenance_path = out / 'explain_review_provenance.json'
+    provenance = read_json(provenance_path) if provenance_path.exists() else {}
+    if provenance:   # marks or judgments delegated to the assistant are never shown as Brian's
+        marked = sorted(k for k in provenance if k != 'rank')
+        result['delegated'] = dict(explanation_marks=marked, ranking='rank' in provenance)
     write_json(out / 'REPORT.json', result)
-    (out / 'REPORT.md').write_text(render.report(result, names))
+    text = render.report(result, names)
+    if provenance:
+        text += ('\n## Who judged\n\n'
+                 f"{len(marked)} explanation mark(s) were made by the assistant at Brian's request, not by Brian: "
+                 f"{', '.join(marked) or 'none'}."
+                 + (' The ranking picks and shortlist judgments were also made by the assistant.' if 'rank' in provenance else '')
+                 + f' Reasons per mark: `{provenance_path.name}`.\n')
+    (out / 'REPORT.md').write_text(text)
     return out / 'REPORT.md'
