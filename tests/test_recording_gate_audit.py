@@ -59,6 +59,8 @@ class RunTests(unittest.TestCase):
                               ceiling_usd=Decimal('1.00'), client_factory=lambda model: client, echo=lambda *_: None)
             self.assertEqual([r['decision'] for r in first['rows']], ['out', 'keep'])
             self.assertEqual([f['video_id'] for f in first['failures']], [3])   # not counted as a 'keep'
+            self.assertGreater(Decimal(first['held_for_unknown_usage_usd']), 0)   # the failed call is held, not spent
+            self.assertLess(Decimal(first['spent_usd']), Decimal(first['held_for_unknown_usage_usd']))
             self.assertTrue((root / 'run1' / 'REPORT.md').exists())
             self.assertEqual(json.loads((root / 'run1' / 'report.json').read_text())['counts']['out'], 1)
             calls = client.calls

@@ -6530,12 +6530,16 @@ def _run_recording_gate_audit(
     console.print(f"Recording format audit: {len(recordings)} accepted recording(s); skipped {skipped}; "
                   f"ceiling ${ceiling}; output {out_dir}")
     try:
-        report = audit.run(recordings, out_dir=out_dir, cache_root=root / "cache", model=DEFAULT_TYPESAFE_MODEL,
+        report = audit.run(recordings, out_dir=out_dir, cache_root=root / "cache",
+                           model=request.recording_verifier_model or DEFAULT_TYPESAFE_MODEL,
                            ceiling_usd=ceiling, check_set=request.check_set, echo=console.print)
     except (RuntimeError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     console.print(f"Decisions: {report['counts']}; new requests {report['requests']}; "
-                  f"failures {len(report['failures'])}; spent ${report['spent_usd']}")
+                  f"failures {len(report['failures'])}; spent ${report['spent_usd']} known, "
+                  f"${report['held_for_unknown_usage_usd']} held for failed or unmetered requests")
+    if report["failures"]:
+        console.print(f"First failure: {report['failures'][0]['error']}")
     if "acceptance" in report:
         a = report["acceptance"]
         console.print(f"Acceptance: {'PASS' if a['passed'] else 'FAIL'} (out caught {a['out_caught']}; "

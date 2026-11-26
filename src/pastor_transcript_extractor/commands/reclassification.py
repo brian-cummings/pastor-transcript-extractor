@@ -80,7 +80,7 @@ def reclassify(
     recording_verifier_model: str | None = typer.Option(
         None,
         "--recording-verifier-model",
-        help=f"Verifier model override; TypeSafe defaults to {DEFAULT_TYPESAFE_MODEL}.",
+        help=f"Verifier model override (also the --gate-only model); TypeSafe defaults to {DEFAULT_TYPESAFE_MODEL}.",
     ),
     jobs: int = typer.Option(
         2, "--jobs", min=1, help="Concurrent video classification jobs."

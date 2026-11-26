@@ -177,7 +177,10 @@ def run(recordings: Iterable[Mapping[str, Any]], *, out_dir: Path, cache_root: P
         ledger.close()
     report = dict(version=QUESTION_VERSION, model=model, rule=dict(out_at=OUT_AT, keep_below=KEEP_BELOW),
                   recordings=len(recordings), requests=len(pending), failures=failures, stopped_at_ceiling=stopped,
-                  spent_usd=str(ledger.committed_usd()),
+                  spent_usd=str(sum((Decimal(e['actual_usd']) for e in ledger.summary_entries()
+                                     if e['status'] == 'resolved'), Decimal(0))),
+                  held_for_unknown_usage_usd=str(sum((Decimal(e['reserved_usd']) for e in ledger.summary_entries()
+                                                      if e['status'] != 'resolved'), Decimal(0))),
                   ledger=json.loads(json.dumps(ledger.summary(), default=str)),
                   counts={d: sum(r['decision'] == d for r in rows) for d in ('out', 'review', 'keep')}, rows=rows)
     if check_set:
@@ -210,7 +213,8 @@ def render(report: Mapping[str, Any]) -> str:
              f"Model {report['model']}. Out when either judgment >= {OUT_AT}; kept when both < {KEEP_BELOW}; otherwise review. "
              'Report only: nothing was reclassified.', '',
              f"Recordings {report['recordings']}, new requests {report['requests']}, failures {len(report['failures'])}, "
-             f"spent ${report['spent_usd']}." + (f" STOPPED at the ceiling: {report['stopped_at_ceiling']}"
+             f"spent ${report['spent_usd']} known (${report['held_for_unknown_usage_usd']} held for failed or unmetered "
+             "requests)." + (f" STOPPED at the ceiling: {report['stopped_at_ceiling']}"
                                                  if report['stopped_at_ceiling'] else ''), '',
              f"Decisions: {report['counts']}", '']
     if 'acceptance' in report:

@@ -246,6 +246,10 @@ class PilotLedger:
             write_json(self.path, ledger)
         return moved, previous
 
+    def summary_entries(self) -> list[dict[str, Any]]:
+        """Every entry as recorded (status, reserved_usd, actual_usd, ...)."""
+        return [dict(entry) for entry in self._read()['entries'].values()]
+
     def summary(self) -> dict[str, Any]:
         ledger = self._read()
         steps: dict[str, dict[str, Any]] = {}
