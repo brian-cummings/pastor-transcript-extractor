@@ -7,6 +7,7 @@ from typing import Any, Callable, Mapping
 
 from pastor_transcript_extractor.bound_claims.common import digest, read_json, write_json
 from pastor_transcript_extractor.bound_claims.ledger import PilotLedger, list_price_usd
+from pastor_transcript_extractor import jev_transport
 
 MODEL = 'jev-1.13.0'
 INPUT_USD_PER_MILLION = '0.042'
@@ -34,14 +35,9 @@ def batches(questions: Mapping[str, Mapping[str, Any]]) -> list[list[str]]:
 
 
 def default_factory(model: str) -> tuple[Any, Any]:
-    import os
-    if not os.environ.get('TYPESAFE_API_KEY'):
-        raise RuntimeError('Set TYPESAFE_API_KEY before running a Jev step')
-    try:
-        from typesafe_sdk import Noul, Score, TypeSafeClient  # type: ignore[import-not-found]
-    except ImportError as error:
-        raise RuntimeError("Install the optional dependency: pip install -e '.[typesafe]'") from error
-    return TypeSafeClient(model=model, timeout=120.0), dict(noul=Noul, score=Score)
+    jev_transport.require_api_key('Set TYPESAFE_API_KEY before running a Jev step')
+    types = jev_transport.question_types()
+    return jev_transport.JevTransport(model=model, timeout=120.0), dict(noul=types.Noul, score=types.Score)
 
 
 class Asker:

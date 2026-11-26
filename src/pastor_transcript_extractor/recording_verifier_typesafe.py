@@ -64,6 +64,7 @@ from pastor_transcript_extractor.sermon_topics import (
 from pastor_transcript_extractor.sermon_detection import SermonWindowResult
 from pastor_transcript_extractor.segmentation import SegmentDraft
 from pastor_transcript_extractor.storage import Database
+from pastor_transcript_extractor import jev_transport
 
 
 QUESTION_SET_VERSION = "recording-verifier-typesafe-questions-v5-choice-boundaries"
@@ -295,15 +296,11 @@ def _usage_fields(
 class TypeSafeSdkAdapter:
     """Thin optional-SDK adapter; isolated for inexpensive mocked tests."""
     def __init__(self, *, model: str, timeout_seconds: float = 45.0) -> None:
-        if not os.environ.get("TYPESAFE_API_KEY"):
-            raise RuntimeError("TYPESAFE_API_KEY is required for the TypeSafe recording verifier")
-        try:
-            from typesafe_sdk import Choice, Noul, Score, TypeSafeClient  # type: ignore[import-not-found]
-        except ImportError as exc:
-            raise RuntimeError("Install the optional dependency: pip install -e '.[typesafe]'") from exc
+        jev_transport.require_api_key("TYPESAFE_API_KEY is required for the TypeSafe recording verifier")
+        types = jev_transport.question_types()
         self.model, self.timeout_seconds = model, timeout_seconds
         self._client, self._Choice, self._Noul, self._Score = (
-            TypeSafeClient(model=model, timeout=timeout_seconds), Choice, Noul, Score
+            jev_transport.JevTransport(model=model, timeout=timeout_seconds), types.Choice, types.Noul, types.Score
         )
 
     def assess(self, state: TypeSafeRecordingState) -> TypeSafeAnswers:

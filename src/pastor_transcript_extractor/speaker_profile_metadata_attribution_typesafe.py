@@ -22,6 +22,7 @@ from pastor_transcript_extractor.speaker_profile_metadata_attribution import (
 )
 from pastor_transcript_extractor.speaker_registry import normalize_person_name
 from pastor_transcript_extractor.storage import Database
+from pastor_transcript_extractor import jev_transport
 
 
 TYPESAFE_ATTRIBUTION_VERSION = "profile_metadata_attribution_typesafe_v3"
@@ -114,23 +115,17 @@ class TypeSafeSdkNameAttributionProvider:
         model: str = DEFAULT_TYPESAFE_MODEL,
         timeout_seconds: float = 45.0,
     ) -> None:
-        if not os.environ.get("TYPESAFE_API_KEY"):
-            raise RuntimeError(
-                "TYPESAFE_API_KEY is required for TypeSafe metadata attribution"
-            )
-        try:
-            from typesafe_sdk import Choice, TypeSafeClient  # type: ignore[import-not-found]
-        except ImportError as exc:
-            raise RuntimeError(
-                "Install the optional dependency: pip install -e '.[typesafe]'"
-            ) from exc
+        jev_transport.require_api_key(
+            "TYPESAFE_API_KEY is required for TypeSafe metadata attribution"
+        )
+        types = jev_transport.question_types()
         self.model = model
         # A pinned model id is its durable model identity. Callers with a separately
         # resolved deployment digest can provide their own provider implementation.
         self.model_digest = model
         self.timeout_seconds = timeout_seconds
-        self._Choice = Choice
-        self._client = TypeSafeClient(model=model, timeout=timeout_seconds)
+        self._Choice = types.Choice
+        self._client = jev_transport.JevTransport(model=model, timeout=timeout_seconds)
 
     def classify(
         self,

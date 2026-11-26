@@ -16,6 +16,7 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
+from pastor_transcript_extractor import jev_transport
 
 QUESTION_VERSION = 'recording-program-format-v1'
 OUT_AT = 0.7      # either judgment at or above: not a sermon
@@ -110,9 +111,10 @@ class SdkClient:
     """One request per recording: both judgments over the same metadata state."""
 
     def __init__(self, model: str, timeout_seconds: float = 45.0):
-        from .recording_verifier_typesafe import TypeSafeSdkAdapter
-        adapter = TypeSafeSdkAdapter(model=model, timeout_seconds=timeout_seconds)
-        self.model, self._client, self._Noul, self._timeout = model, adapter._client, adapter._Noul, timeout_seconds
+        jev_transport.require_api_key('TYPESAFE_API_KEY is required for the recording format audit')
+        self.model, self._timeout = model, timeout_seconds
+        self._client = jev_transport.JevTransport(model=model, timeout=timeout_seconds)
+        self._Noul = jev_transport.question_types().Noul
 
     def ask(self, state: Mapping[str, Any]) -> Answer:
         questions = {key: self._Noul(instructions=q['instructions'], criteria=q['criteria']) for key, q in QUESTIONS.items()}

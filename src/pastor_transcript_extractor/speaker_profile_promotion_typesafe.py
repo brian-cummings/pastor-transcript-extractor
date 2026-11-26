@@ -16,6 +16,7 @@ from pastor_transcript_extractor.speaker_profile_discovery import (
     load_verified_shadow_profile_discovery,
 )
 from pastor_transcript_extractor.storage import Database
+from pastor_transcript_extractor import jev_transport
 
 
 PROMOTION_EVIDENCE_VERSION = "profile_promotion_evidence_v2"
@@ -178,21 +179,14 @@ class TypeSafeSdkPromotionProvider:
         model: str = DEFAULT_TYPESAFE_MODEL,
         timeout_seconds: float = 45.0,
     ) -> None:
-        if not os.environ.get("TYPESAFE_API_KEY"):
-            raise RuntimeError(
-                "TYPESAFE_API_KEY is required for TypeSafe profile promotion"
-            )
-        try:
-            from typesafe_sdk import Noul, TypeSafeClient  # type: ignore[import-not-found]
-        except ImportError as exc:
-            raise RuntimeError(
-                "Install the optional dependency: pip install -e '.[typesafe]'"
-            ) from exc
+        jev_transport.require_api_key(
+            "TYPESAFE_API_KEY is required for TypeSafe profile promotion"
+        )
         self.model = model
         self.model_digest = model
         self.timeout_seconds = timeout_seconds
-        self._Noul = Noul
-        self._client = TypeSafeClient(model=model, timeout=timeout_seconds)
+        self._Noul = jev_transport.question_types().Noul
+        self._client = jev_transport.JevTransport(model=model, timeout=timeout_seconds)
 
     def assess(self, state: Mapping[str, Any]) -> TypeSafePromotionJudgment:
         question = promotion_question()
