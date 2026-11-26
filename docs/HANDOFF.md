@@ -1,5 +1,36 @@
 # Current agent handoff
 
+**2026-11-26 (late): top-five dossiers built but on hold — scored blocks leak outside the sermon window on LLM-era
+classifications; a Jev reclassification pilot is proposed.**
+- **Dossier state.** Calibration (Henry Johnson): full-text summaries 17 of 17; write-up from summaries only (no
+  numbers, so nothing measurement-related can leak); cross-sermon arcs and positions found the apologetics sequence;
+  the secret-rapture stance is still missing because no summary mentions it. Internal measure notes are a second call
+  sharing the system message and summaries (prompt-cache prefix); both calls now use the same reasoning effort and the
+  notes call follows its write-up, with pastors concurrent (`5f8b75c`). One cache hit in five (Jonathan Michael,
+  5,888 of 6,743 tokens); prefixes are 2,700-7,500 tokens. Top five built (`<base>/evaluation/dossier/
+  peachtree-hills-v4/`, $1.56, 64 of 64 sermons, no failures); the four "measurement talk" flags were ordinary English.
+  **Hold them**: Wamack's #2 and #7 summarize whole services (announcements, children's story, stewardship talk), and
+  the write-up attributed a tithing stance and a communion position to him from those segments.
+- **Root cause: the explainer's blocks bypass the pipeline's sermon window.** `public_set.sermon_blocks` takes every
+  final-pass block labelled "sermon" and ignores `sermon_window`. 14.3% of scored words lie outside the window; 63 of
+  106 pastors exceed 10%. Church fit, the explainer, all validations and the dossiers read those blocks; the free text
+  measures (sermon length, Scripture density) already use the window, so the two kinds of measure read different
+  stretches. By classifier: local-LLM `adaptive_llm_v7/v8` (632 sermons) mean 14% outside, 27 windows under 15
+  minutes; Jev `typesafe_first_v9-v17` (180) mean 5%, median 0%, 2 short windows.
+- **Sample check (10 worst recordings).** The window excludes service content correctly in about 6 of 10; it cuts
+  real preaching in about 3 (Phil Mills v895 starts on a hymn and misses Genesis 10-25 min; Wamack v1284 is 7 minutes;
+  Henry Johnson v1643 starts about 9 minutes late but correctly excludes his Q&A); 2 recordings are not sermons at all
+  (v4190 a guest's mission report, v1420 a school graduation). Both were LLM-classified, so the recording gate never
+  saw them (Brian: "graduation should have been dropped by the reclassifier gate").
+- **Proposed next (not approved): a Jev reclassification pilot** of about 20 recordings (the 10 sampled plus
+  Wamack's 11; about $0.70 of Jev) with `pte reclassify --video-id N`. Pass: the graduation and mission report are
+  rejected by the gate; Phil Mills' window covers his Genesis preaching; Wamack's windows exclude the service segments
+  and keep his preaching; Henry Johnson's keeps its start and excludes the Q&A. If it passes, the corpus run: about
+  $21 to reclassify 632 LLM-era sermons (median 790k Jev input tokens, $0.033 each), about $16 to rescore their
+  blocks, $1-2 for the nationalism pack, then backfill, `add-pool`, `score-added`, church fit, re-validation and new
+  dossiers. A free interim alternative (filter scored blocks to the window at load) was weighed and set aside in favour
+  of fixing the source; earlier readings stay recorded unchanged.
+
 **2026-11-26: explainer finished (E1 pass, E2 fail); church fit is the lead track; its validation check is next.**
 - **Jev rounds done.** Round 2 (490 sermons) hit a TypeSafe "400 Unknown model: jev-1.13.0" outage at 00:16Z
   (398 scored, 92 failed); the one resume finished it ($12.26 known, plus $0.91 held for rejected calls). Round 3
