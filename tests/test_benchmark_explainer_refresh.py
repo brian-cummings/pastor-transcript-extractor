@@ -219,6 +219,31 @@ class FallbackStopTests(unittest.TestCase):
         self.assertEqual(classification['method'], 'rule_based_fallback')
 
 
+class ProductionReclassifierTests(unittest.TestCase):
+    def _build(self, verifier):
+        from unittest import mock
+        from pastor_transcript_extractor import application, config, extraction
+        from pastor_transcript_extractor.benchmark_explainer import runner
+        calls = []
+        with mock.patch('pastor_transcript_extractor.commands.common.get_database', return_value='db'), \
+                mock.patch.object(config, 'build_paths', return_value='paths'), \
+                mock.patch.object(application, 'build_recording_verifier_runner', return_value=verifier), \
+                mock.patch.object(extraction, 'reclassify_video', side_effect=lambda *a, **k: calls.append((a, k))):
+            runner._production_reclassifier(Path('/base'))(42)
+        return calls
+
+    def test_reclassifies_with_jev_and_no_local_llm(self):
+        verifier = SimpleNamespace(first_pass=object())
+        (args, options), = self._build(verifier)
+        self.assertEqual(args, ('db', 'paths', 42))
+        self.assertIsNone(options['llm_client'])
+        self.assertIs(options['recording_verifier'], verifier)
+
+    def test_refuses_without_the_jev_first_pass(self):
+        with self.assertRaises(ValueError):
+            self._build(SimpleNamespace(first_pass=None))
+
+
 class CompareTests(unittest.TestCase):
     CONCERNS = dict(concerns=[dict(id='W1', kind='want', floor=True), dict(id='A1', kind='avoid')])
 

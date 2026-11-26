@@ -471,13 +471,14 @@ Reclassifying with the Jev-first classifier fixes the source; a full run is abou
    ceiling.
 2. The same command without `--check-only` (Jev, paid): must match the plan; runs at most twice (one resume);
    refuses uncommitted source. Per sermon it first archives `proposed.json`, `llm-classification-v1.json`, the signals
-   and the free measures to `refresh/NAME/archive/v<id>/`, then runs the production reclassification (the same call as
-   `pte reclassify --video-id`, TypeSafe recording verifier). Every Jev request is reserved in `refresh/NAME/ledger.json`
+   and the free measures to `refresh/NAME/archive/v<id>/`, then runs the production reclassification (`extraction.reclassify_video`, Jev-first classifier, TypeSafe
+   recording verifier). Every Jev request is reserved in `refresh/NAME/ledger.json`
    through the transport's usage observer; a refused reservation trips the fatal stop, so no caller saves it as an
    answer. Afterwards: a recording whose status is not `accepted_sermon`/`review_required`, or that has no window or
    no sermon blocks, is dropped (`sermon_decisions.json`) and its signals removed; a sermon whose blocks changed has
-   its signals removed; free measures are recomputed. If the Jev first pass abstains, production falls back to the
-   local LLM or rules; refresh then restores the archived files and records `jev_abstained` (the sermon stays
+   its signals removed; free measures are recomputed. No local LLM is used (Brian, 2026-11-26: the legacy LLM is
+   what got the windows wrong); refresh refuses to start without the Jev first pass. If it abstains, production can
+   only fall back to rules; refresh then restores the archived files and records `jev_abstained` (the sermon stays
    local-LLM with matching scores). A fatal Jev error (the ceiling, an unknown model, credentials) no longer becomes a
    fallback classification anywhere (`extraction._classify_with_fallback` re-raises it); refresh restores the sermon
    in progress and stops. Not undone: the neutral speaker evidence reclassification records in the database.

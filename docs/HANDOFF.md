@@ -4,8 +4,8 @@
 observer), `06454a7` (staleness guard), `e0fb989` (`refresh`), `15c00c9` (`refresh-report`), `fb59e83` (fatal Jev errors no longer become fallback
 classifications in `pte reclassify` either; abstained sermons are restored). `pilot-1` plan written
 (19 sermons, ceiling $1.00). Brian runs: refresh, `score-added`, `refresh-report`; then the assistant reads the windows
-against the pilot pass criteria. Untested against live services: the production reclassifier also builds the local
-Ollama client, as `pte reclassify` does; if the Jev-first path needs it, start Ollama before the run.
+against the pilot pass criteria. Refresh uses no local LLM (Brian: the legacy LLM got the windows wrong); a Jev
+abstention falls back only to rules, which refresh undoes (`jev_abstained`). Not yet run against live Jev.
 
 **2026-11-26 (night): reclassification scoping — costs, gaps found in code, nothing run or built.**
 - **Pool by classifier.** 864 explainer pool sermons: 683 local-LLM (`gemma3:4b`), 181 Jev. Full reclassify + rescore

@@ -331,14 +331,17 @@ def run_score_added(base_dir: Path, *, ceiling_usd: str, check_only: bool = Fals
 # ---- refresh: reclassify legacy sermons (section 18) ----------------------------------------------------------------
 
 def _production_reclassifier(base_dir: Path) -> Callable[[int], object]:
-    """The same reclassification `pte reclassify --video-id` runs (Jev-first classifier, TypeSafe recording verifier)."""
-    from .. import application, config, extraction, local_llm
+    """The production reclassification (`extraction.reclassify_video`) with the Jev-first classifier and the TypeSafe
+    recording verifier, and no local LLM (Brian, 2026-11-26: the legacy LLM is what got the windows wrong). If the Jev
+    first pass abstains, production can then only fall back to rules, which `refresh` undoes (`jev_abstained`)."""
+    from .. import application, config, extraction
     from ..commands.common import get_database
     database, paths = get_database(base_dir), config.build_paths(base_dir, remember=True)
     llm_config = config.build_llm_config()
-    client = local_llm.OllamaClient(llm_config)
     verifier = application.build_recording_verifier_runner(backend='typesafe', model=None, llm_config=llm_config)
-    return lambda video_id: extraction.reclassify_video(database, paths, video_id, llm_client=client,
+    if getattr(verifier, 'first_pass', None) is None:
+        raise ValueError('The TypeSafe verifier has no Jev first-pass classifier; refresh would not use Jev')
+    return lambda video_id: extraction.reclassify_video(database, paths, video_id, llm_client=None,
                                                         prompt_version=llm_config.prompt_version,
                                                         context_size=llm_config.context_size, recording_verifier=verifier)
 
