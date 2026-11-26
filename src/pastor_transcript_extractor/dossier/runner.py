@@ -6,7 +6,6 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import threading
-import time
 from decimal import Decimal
 import json
 import re
@@ -24,7 +23,6 @@ from . import (NOTES_POLICY, PROFILE_POLICY, SUMMARY_POLICY, VERSION, Caller, ch
 from .sermon_input import build
 
 DEFAULT_TOP, DEFAULT_MIN_SERMONS = 5, 5
-NOTES_OFFSET_SECONDS = 5.0   # the notes call trails its write-up so the shared prefix can be cached first
 MEASURES = ('F:sermon_minutes', 'F:scripture_references_per_1000_words', 'F:scripture_text_engagement',
             'H:exegetical_exposition', 'H:doctrinal_argument', 'H:narrative_illustration', 'H:practical_application')
 
@@ -179,17 +177,14 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
         return record
 
     def written_up(job):
-        """The write-up and the internal notes for one pastor, together: the notes call starts NOTES_OFFSET_SECONDS
-        later so the write-up's prefill can fill the provider's prompt cache with their shared prefix first."""
+        """One pastor's write-up, then his internal notes once it has finished, so the provider's prompt cache holds
+        their shared prefix (system message and summaries) when the notes call arrives. Pastors run concurrently."""
         plan, summaries, tables = job
         pastor = plan['pastor']
-        with ThreadPoolExecutor(max_workers=2) as pair:
-            profile_future = pair.submit(caller.call, 'profile', PROFILE_POLICY, profile_messages(names[pastor], summaries), pastor)
-            time.sleep(NOTES_OFFSET_SECONDS)
-            notes_future = pair.submit(caller.call, 'notes', NOTES_POLICY, notes_messages(names[pastor], summaries, tables), pastor)
-            record, notes = profile_future.result(), notes_future.result()
+        record = caller.call('profile', PROFILE_POLICY, profile_messages(names[pastor], summaries), pastor)
+        notes = caller.call('notes', NOTES_POLICY, notes_messages(names[pastor], summaries, tables), pastor)
         with progress:
-            echo(f"write-up done ({names[pastor]}); {status()}")
+            echo(f"write-up and notes done ({names[pastor]}); {status()}")
         return record, notes
 
     try:
@@ -233,6 +228,7 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
                                             if m.get('measure') and m.get('note')]
                 profile['notes_usd'] = (notes or {}).get('usd')
                 profile['cache'] = dict(write_up_input=record.get('input_tokens'),
+                                        write_up_cached=record.get('cached_tokens'),
                                         notes_input=(notes or {}).get('input_tokens'),
                                         notes_cached=(notes or {}).get('cached_tokens'))
             dossier = dict(version=VERSION, pastor=pastor, name=names[pastor], concerns=concerns['version'],
@@ -345,9 +341,9 @@ def internal_notes(d: Mapping) -> str:
              + ([p['notes_usd']] if p.get('notes_usd') else []))
     cache = p.get('cache') or {}
     if cache.get('notes_input'):
-        lines += ['', f"- Provider prompt cache on the notes call: {cache.get('notes_cached') or 0:,} of "
-                      f"{cache['notes_input']:,} input tokens served from cache"
-                      + (' (no hit reported)' if not cache.get('notes_cached') else '') + '.']
+        lines += ['', f"- Provider prompt cache: notes call {cache.get('notes_cached') or 0:,} of {cache['notes_input']:,} "
+                      f"input tokens from cache; write-up {cache.get('write_up_cached') or 0:,} of "
+                      f"{cache.get('write_up_input') or 0:,}" + (' (no hit reported)' if not cache.get('notes_cached') else '') + '.']
     lines += ['', f"Cost of the requests behind this dossier: ${sum(Decimal(x) for x in spent):.2f} "
               '(cached answers count at their original cost).']
     return '\n'.join(lines) + '\n'

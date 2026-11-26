@@ -8,7 +8,6 @@ from unittest import mock
 from pastor_transcript_extractor import deepinfra_transport as di
 from pastor_transcript_extractor import dossier
 from pastor_transcript_extractor.dossier import runner
-runner.NOTES_OFFSET_SECONDS = 0.0
 
 
 class FakeTransport:
@@ -57,6 +56,11 @@ class QuoteTests(unittest.TestCase):
 
 
 class MessageTests(unittest.TestCase):
+    def test_write_up_and_notes_send_identical_prompt_settings(self):
+        self.assertEqual(dossier.PROFILE_POLICY.reasoning_effort, dossier.NOTES_POLICY.reasoning_effort)
+        self.assertEqual((dossier.PROFILE_POLICY.model, dossier.PROFILE_POLICY.temperature),
+                         (dossier.NOTES_POLICY.model, dossier.NOTES_POLICY.temperature))
+
     def test_write_up_and_notes_share_a_cacheable_prefix_and_only_the_notes_see_numbers(self):
         summaries = [dict(title='T', main_point='M', summary='S', key_points=['k'])]
         write_up = dossier.profile_messages('Pastor One', summaries)
@@ -99,7 +103,7 @@ class RunTests(unittest.TestCase):
                                         transport_for=lambda policy: FakeTransport(policy, calls))
                 again = runner.run(base, concerns_path, min_sermons=1, ceiling_usd=Decimal('2'), echo=lambda *_: None,
                                    transport_for=lambda policy: FakeTransport(policy, calls))
-            self.assertEqual(sorted(calls), ['high', 'low', 'low', 'medium'])   # the rerun was served from the cache
+            self.assertEqual(sorted(calls), ['high', 'high', 'low', 'low'])     # the rerun was served from the cache
             saved = json.loads((Path(result['written'][0]).parent / 'dossier.json').read_text())
             self.assertEqual([s['title'] for s in saved['summaries']], ['First', 'Second'])   # sermon order kept
             self.assertEqual(again['requests'], 0)

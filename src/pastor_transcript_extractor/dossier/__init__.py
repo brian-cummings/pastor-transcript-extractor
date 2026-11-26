@@ -29,8 +29,10 @@ SUMMARY_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_us
 PROFILE_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_usd_per_million='2.60',
                             output_cap=65536, reasoning_effort='high', timeout_seconds=1800.0,
                             cached_input_usd_per_million='0.10')
+# Same reasoning effort as the write-up: a model's chat template can put the effort at the start of the prompt, and a
+# different effort would then break the shared prefix the provider caches (first notes call: 0 of 6,380 cached).
 NOTES_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_usd_per_million='2.60',
-                          output_cap=32768, reasoning_effort='medium', timeout_seconds=900.0,
+                          output_cap=32768, reasoning_effort='high', timeout_seconds=900.0,
                           cached_input_usd_per_million='0.10')
 EXPECTED_OUTPUT_TOKENS = {'summary': 15000, 'profile': 30000, 'notes': 8000}   # planning estimate only; the ledger reserves the cap
 JSON_FORMAT = {'type': 'json_object'}
