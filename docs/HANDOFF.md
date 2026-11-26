@@ -1,5 +1,20 @@
 # Current agent handoff
 
+**2026-11-26 (late): missing pastors traced to the identity backlog; re-matching running.** Vyhmeister benchmark
+shortcut reverted (`5e20bee`; Brian wants the pipeline to profile him). Of 2,479 transcribed recordings, 806 are in
+the pool. Coordination report (`<base>/logs/identity-coordination/identity-coordination-v2-817b6c79….json`): 930
+accepted sermons need matching (917 stale: last matched with association v8; v9 2026-10-23 changed name sources, v10
+2026-11-01 alias/fuzzy names; voice comparison unchanged; v8 outcomes: 616 insufficient evidence, 174 no match, 99
+proposed, 28 ambiguous); 229 blocked (206 archived media: `/Volumes/home/SermonExtractorAudio` not mounted, no cached
+clips); 301 wait on content review; 356 rejected (mostly gemma); 156 attributed but profile not pooled (23 unnamed
+analyzed profiles, e.g. 278 = Apison/Vyhmeister, Hallam, Baciu, Finley). The shadow-only coordinator never attaches
+matches; attachments need review or an approved assignment policy. All 930 have cached voice clips in
+`<base>/evaluation/speaker-pairs/cache` (28 GB), so matching runs without the archive. Brian is running
+`caffeinate -i pte identity dispatch-associations --limit 1000 --jobs 2`. Next: `association-work-status`, then
+review/attach proposals (or decide on an assignment policy), name unnamed profiles (`analyze-profile-metadata`),
+`pte analysis backfill`, `add-pool`, then check-only Jev refresh/scoring estimate (likely $25-50 for several hundred
+new sermons). Vyhmeister's 70 named 2022-23 videos were intentionally never downloaded.
+
 **2026-11-26 (night): pastor eligibility tracking built.** One JSON per church search,
 `<base>/evaluation/eligibility/peachtree-hills.json` (church = concerns version without `-vN`); no entry = eligible.
 Entries: `permanent` (Brian knows something that removes the pastor) or `until` a date (under 2 years at the current
