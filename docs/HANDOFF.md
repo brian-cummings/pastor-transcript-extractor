@@ -56,6 +56,14 @@
   refreshed. **refresh-risk revised (`33da6a4`, spec §18.3):** bounds from the largest rise (0.34 want fit, 1.62
   floor); share scaling tried and rejected. At risk: Shultz (p185, #44, W2 -0.21, 2 sermons, ~$0.12), handed to Brian
   as `risk-2`. Not settled by refreshing: Korp (#13, v46), Jagitsch (#43, v351). The simulation is deferred.
+- **risk-2 done:** Shultz -0.10, still below W2, #44 to #50; bound held. Short window 1592 (13 min; was 13.6 before,
+  likely a short sermon). **Refresh state:** ranks 1-16 fully on Jev windows (Korp #13 has only unresolved v46 left);
+  first profile with old sermons is Shaw #17 (+0.40, 13). 32 of 101 profiles fully refreshed; 362 of 806 sermons on
+  Jev, 444 still local-LLM; 4 unresolved (46, 351, 895, 1502). Cutoff #10 Knight +0.76; #16 Jacobs +0.48 is 0.28
+  below it, more than the largest rise (+0.17). **For peachtree-hills-v4 the refresh question is settled.**
+- **Open, not started:** near-tie at #10-#13 (Knight +0.76, Tenold +0.68, Smith +0.65, Korp +0.65); simulation /
+  per-pastor bootstrap of rank ranges deferred (~6 min CPU for 2,000 runs, free). Remaining 444 sermons (~$26) matter
+  only for ranks below ~#16 or another church's concerns. Replay mismatch on top10-1/risk-1 not investigated.
 
 **2026-11-26 (late night): refresh built (spec §18); pilot planned, not run.** Commits `592e7d2` (transport usage
 observer), `06454a7` (staleness guard), `e0fb989` (`refresh`), `15c00c9` (`refresh-report`), `fb59e83` (fatal Jev errors no longer become fallback
