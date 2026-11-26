@@ -56,6 +56,22 @@ def sermon_blocks(extraction_path: str):
     return units, blocks, contexts
 
 
+def _block_key(block: Mapping[str, Any]) -> tuple:
+    return block['ordinal'], block['block_id'], block['start_seconds'], block['end_seconds'], block['text']
+
+
+def is_stale(out: Path, sermon: Mapping[str, Any]) -> bool:
+    """Saved signals were scored from different sermon blocks than the sermon's file now gives (it was reclassified,
+    so its window or blocks changed). Blocks are compared by position, id, seconds and text."""
+    saved = read_json(out / 'signals' / f"v{sermon['video_id']}.json")['blocks']
+    units = public_set.unit_records(public_set.sermon_blocks(read_json(Path(sermon['extraction_path']))))
+    return [_block_key(u) for u in units] != [_block_key(b) for b in saved]
+
+
+def stale_video_ids(out: Path, sermons: list[Mapping[str, Any]]) -> list[int]:
+    return [s['video_id'] for s in sermons if (out / 'signals' / f"v{s['video_id']}.json").exists() and is_stale(out, s)]
+
+
 def cache_for(out: Path, video_id: int) -> TypeSafeBlockCache:
     return TypeSafeBlockCache(out / 'cache' / f'v{video_id}', model=MODEL)
 

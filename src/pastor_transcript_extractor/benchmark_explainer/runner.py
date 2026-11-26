@@ -364,6 +364,11 @@ def _loaded(base_dir: Path):
     if unscored:
         raise ValueError(f'{len(unscored)} kept sermons are not scored yet ({unscored[:5]}...): run '
                          '`pte analysis benchmark-explainer score-added`, or drop them with sermon-decide')
+    stale = score.stale_video_ids(out, sermons)
+    if stale:
+        raise ValueError(f'{len(stale)} kept sermons have scores from blocks they no longer have (reclassified: '
+                         f'{stale[:5]}): run `pte analysis benchmark-explainer refresh --video-id <id>` to archive the '
+                         'old scores, then `score-added`')
     scored = {s['video_id']: read_json(out / 'signals' / f"v{s['video_id']}.json") for s in sermons}
     measured = {int(k): v for k, v in read_json(out / 'measured.json').items()}
     dimensions = values.jev_dimensions(scored.values())
