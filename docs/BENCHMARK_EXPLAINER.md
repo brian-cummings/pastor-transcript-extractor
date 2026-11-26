@@ -476,7 +476,11 @@ Reclassifying with the Jev-first classifier fixes the source; a full run is abou
    through the transport's usage observer; a refused reservation trips the fatal stop, so no caller saves it as an
    answer. Afterwards: a recording whose status is not `accepted_sermon`/`review_required`, or that has no window or
    no sermon blocks, is dropped (`sermon_decisions.json`) and its signals removed; a sermon whose blocks changed has
-   its signals removed; free measures are recomputed.
+   its signals removed; free measures are recomputed. If the Jev first pass abstains, production falls back to the
+   local LLM or rules; refresh then restores the archived files and records `jev_abstained` (the sermon stays
+   local-LLM with matching scores). A fatal Jev error (the ceiling, an unknown model, credentials) no longer becomes a
+   fallback classification anywhere (`extraction._classify_with_fallback` re-raises it); refresh restores the sermon
+   in progress and stops. Not undone: the neutral speaker evidence reclassification records in the database.
 3. `score-added --ceiling-usd X` rescores the sermons left without signals (existing round, own ledger).
 4. `refresh-report --run NAME --concerns <json>` (free): church fit before (archived signals and measures, dropped
    sermons restored) and after, per refreshed profile, plus each recording's window and outside share before and after.

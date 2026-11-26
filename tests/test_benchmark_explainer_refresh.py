@@ -143,6 +143,30 @@ class RefreshTests(unittest.TestCase):
         ledger = json.loads((self.out / 'refresh' / 'pilot-1' / 'ledger.json').read_text())
         self.assertEqual(len(ledger['entries']), 2)
 
+    def test_a_stop_swallowed_by_the_fallback_is_undone_and_raised(self):
+        def reclassify(video_id):   # production fallback: a tripped first pass becomes a local-LLM classification
+            jev_transport.trip(jev_transport.JevFatalError('ceiling'))
+            write(Path(self.sermons[video_id - 1]['extraction_path']), proposed(['sermon'], model='gemma3:4b'))
+
+        self._run(check_only=True)
+        with self.assertRaises(jev_transport.JevFatalError):
+            self._run(reclassify=reclassify)
+        self.assertEqual(json.loads(Path(self.sermons[0]['extraction_path']).read_text()), self.now[1])
+        self.assertTrue((self.out / 'signals' / 'v1.json').exists())
+
+    def test_an_abstaining_first_pass_restores_the_old_classification(self):
+        def reclassify(video_id):
+            write(Path(self.sermons[video_id - 1]['extraction_path']), proposed(['sermon'], model='gemma3:4b'))
+
+        self._run(check_only=True)
+        result = self._run(reclassify=reclassify)
+        self.assertEqual(result['jev_abstained_restored'], [1, 2, 3])
+        self.assertEqual(result['to_rescore'], [])
+        for video in (1, 2, 3):
+            self.assertEqual(json.loads(Path(self.sermons[video - 1]['extraction_path']).read_text()), self.now[video])
+            self.assertTrue((self.out / 'signals' / f'v{video}.json').exists())
+        self.assertEqual(self.dropped, [])
+
     def test_a_resume_skips_finished_sermons(self):
         self._run(check_only=True)
         calls = []
@@ -160,6 +184,39 @@ class RefreshTests(unittest.TestCase):
         second = self._run(reclassify=flaky)
         self.assertEqual(calls, [1, 2, 3, 2])
         self.assertEqual(second['failed'], 0)
+
+
+class FallbackStopTests(unittest.TestCase):
+    def setUp(self):
+        jev_transport.reset()
+        self.addCleanup(jev_transport.reset)
+
+    def test_a_fatal_first_pass_error_is_not_replaced_by_a_fallback_classification(self):
+        from pastor_transcript_extractor import extraction
+
+        def fail(*args, **kwargs):
+            raise jev_transport.trip(RuntimeError('Reservation would exceed the pilot ceiling'))
+
+        window = SimpleNamespace(start_seconds=0.0, end_seconds=60.0, included_segment_indexes=[0], confidence=0.9,
+                                 suspicious_boundary=False, excluded_segment_indexes=[], suspicious_boundary_reasons=[],
+                                 method='rules')
+        with self.assertRaises(jev_transport.JevFatalError):
+            extraction._classify_with_fallback([], window, classifier='typesafe', llm_client=object(), prompt_version='p',
+                                               semantic_classifier=SimpleNamespace(classify_sermon=fail))
+
+    def test_an_ordinary_first_pass_error_still_falls_back(self):
+        from pastor_transcript_extractor import extraction
+
+        def fail(*args, **kwargs):
+            raise RuntimeError('timeout')
+
+        window = SimpleNamespace(start_seconds=0.0, end_seconds=60.0, included_segment_indexes=[0], confidence=0.9,
+                                 suspicious_boundary=False, excluded_segment_indexes=[], suspicious_boundary_reasons=[],
+                                 method='rules')
+        classification, _ = extraction._classify_with_fallback([], window, classifier='typesafe', llm_client=None,
+                                                                prompt_version='p',
+                                                                semantic_classifier=SimpleNamespace(classify_sermon=fail))
+        self.assertEqual(classification['method'], 'rule_based_fallback')
 
 
 class CompareTests(unittest.TestCase):

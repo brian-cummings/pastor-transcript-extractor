@@ -147,6 +147,15 @@ def archive(folder: Path, out: Path, sermon: Mapping[str, Any], measured: Mappin
                                               had_signals=signals.exists()))
 
 
+def restore(folder: Path, sermon: Mapping[str, Any]) -> None:
+    """Put the archived extraction and classification audit file back (the signals and measures were not touched yet)."""
+    target = folder / 'archive' / f"v{sermon['video_id']}"
+    proposed = Path(sermon['extraction_path'])
+    shutil.copy2(target / 'proposed.json', proposed)
+    if (target / 'llm-classification-v1.json').exists():
+        shutil.copy2(target / 'llm-classification-v1.json', proposed.parent / 'llm-classification-v1.json')
+
+
 def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], video_ids: list[int],
         ceiling_usd: Decimal, check_only: bool, reclassify: Callable[[int], Any], measure: Callable[[dict], dict],
         drop: Callable[[list[int]], None], state: Callable[[], dict] | None = None, echo=print) -> dict:
@@ -200,7 +209,10 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
                 observer.scope = f'v{key}'
                 try:
                     reclassify(sermon['video_id'])
+                    if jev_transport.tripped() is not None:   # a caller swallowed the stop: undo what it wrote
+                        raise jev_transport.tripped()
                 except jev_transport.JevFatalError:
+                    restore(folder, sermon)
                     raise   # the ceiling, an unknown model or bad credentials: stop; finished sermons are kept
                 except Exception as error:   # recorded, never retried in this run; the sermon keeps its old files
                     rows[key] = dict(video_id=sermon['video_id'], pastor=sermon['pastor'], before=before,
@@ -211,6 +223,16 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
                 payload = read_json(Path(sermon['extraction_path']))
                 after = summary_of(payload)
                 signals = out / 'signals' / f'v{key}.json'
+                if not str(after['model'] or '').startswith('jev'):
+                    # The Jev first pass abstained and the production fallback (local LLM or rules) answered: put the
+                    # old files back so the classification and its scores still match; the sermon stays local-LLM.
+                    restore(folder, sermon)
+                    rows[key] = dict(video_id=sermon['video_id'], pastor=sermon['pastor'], before=before, after=after,
+                                     outcome='jev_abstained', warnings=list((payload.get('classification') or {}).get('warnings') or [])[:5],
+                                     ledger_usd=str(ledger.committed_usd()))
+                    write_json(rows_path, rows)
+                    echo(f"{number}/{len(planned)} v{key}: Jev first pass abstained; old classification restored")
+                    continue
                 if after['status'] not in KEPT_STATUSES or not after['window'] or not after['sermon_blocks']:
                     outcome = 'dropped'
                     drop([sermon['video_id']])
@@ -235,6 +257,7 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
                   dropped=sorted(r['video_id'] for r in done if r['outcome'] == 'dropped'),
                   to_rescore=sorted(r['video_id'] for r in done if r['outcome'] == 'stale'),
                   unchanged=sorted(r['video_id'] for r in done if r['outcome'] == 'unchanged'),
+                  jev_abstained_restored=sorted(r['video_id'] for r in done if r['outcome'] == 'jev_abstained'),
                   ledger=dict(committed_usd=str(ledger.committed_usd()), ceiling_usd=str(ceiling_usd)),
                   next='pte analysis benchmark-explainer score-added --ceiling-usd <estimate x 1.5>, then refresh-report')
     if len(rows) == len(planned) and not result['failed']:

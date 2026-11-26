@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pastor_transcript_extractor import jev_transport
 from pastor_transcript_extractor.artifact_namespace import resolve_video_artifact_paths
 from pastor_transcript_extractor.caption_normalization import (
     should_normalize_rolling_captions,
@@ -462,6 +463,9 @@ def _classify_with_fallback(
                         "used the configured fallback"
                     )
             except Exception as error:
+                # An unknown model, bad credentials or a refused request (ceiling) stops the run; it must never
+                # quietly become a local-LLM or rule classification.
+                jev_transport.reraise_if_fatal(error)
                 typesafe_attempt = {
                     "status": "failed",
                     "reason_codes": ["first_pass_exception"],
