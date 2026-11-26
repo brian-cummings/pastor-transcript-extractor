@@ -8,6 +8,7 @@ from unittest import mock
 from pastor_transcript_extractor import deepinfra_transport as di
 from pastor_transcript_extractor import dossier
 from pastor_transcript_extractor.dossier import runner
+runner.NOTES_OFFSET_SECONDS = 0.0
 
 
 class FakeTransport:

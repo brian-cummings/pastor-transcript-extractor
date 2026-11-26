@@ -6,6 +6,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import threading
+import time
 from decimal import Decimal
 import json
 import re
@@ -23,6 +24,7 @@ from . import (NOTES_POLICY, PROFILE_POLICY, SUMMARY_POLICY, VERSION, Caller, ch
 from .sermon_input import build
 
 DEFAULT_TOP, DEFAULT_MIN_SERMONS = 5, 5
+NOTES_OFFSET_SECONDS = 5.0   # the notes call trails its write-up so the shared prefix can be cached first
 MEASURES = ('F:sermon_minutes', 'F:scripture_references_per_1000_words', 'F:scripture_text_engagement',
             'H:exegetical_exposition', 'H:doctrinal_argument', 'H:narrative_illustration', 'H:practical_application')
 
@@ -147,6 +149,10 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
 
     in_flight = SUMMARY_POLICY.worst_case(max((i['messages'] for p in plans for i in p['items']), key=lambda m: len(str(m)),
                                               default=[])) * deepinfra_workers()
+    phase_two = len(plans) * (PROFILE_POLICY.cost(40000, PROFILE_POLICY.output_cap) + NOTES_POLICY.cost(40000, NOTES_POLICY.output_cap))
+    if phase_two > ceiling_usd:
+        raise ValueError(f'{len(plans)} pastors\' write-ups and notes can hold ${phase_two:.2f} of worst-case reservations at '
+                         f'once, more than the ${ceiling_usd} ceiling; raise --ceiling-usd or select fewer pastors')
     if pending and in_flight > ceiling_usd:
         raise ValueError(f'{deepinfra_workers()} workers can hold ${in_flight:.2f} of worst-case reservations at once, '
                          f'more than the ${ceiling_usd} ceiling; lower --workers or raise --ceiling-usd')
@@ -154,25 +160,50 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
     run_dir.mkdir(parents=True, exist_ok=True)
     caller.ledger = PilotLedger(run_dir / 'ledger.json', ceiling_usd=ceiling_usd,
                                 ceiling_attempts=len(pending) + 2 * len(plans) + 2, journal=True)
-    written, progress = [], threading.Lock()
+    written, progress, done = [], threading.Lock(), [0]
+    total = sum(len(p['items']) for p in plans)
+
+    def status() -> str:
+        entries = caller.ledger.summary_entries()
+        spent = sum((Decimal(e['actual_usd']) for e in entries if e['status'] == 'resolved'), Decimal(0))
+        open_ = [e for e in entries if e['status'] == 'reserved']
+        held = sum((Decimal(e['reserved_usd']) for e in open_), Decimal(0))
+        return f"spent ${spent:.2f}" + (f"; ${held:.2f} held for {len(open_)} in flight" if open_ else '')
+
+    def summarize(job):
+        plan, item = job
+        record = caller.call('summary', SUMMARY_POLICY, item['messages'], f"v{item['sermon']['video_id']}")
+        with progress:
+            done[0] += 1
+            echo(f"sermon {done[0]}/{total} done ({names[plan['pastor']]}); {status()}")
+        return record
+
+    def written_up(job):
+        """The write-up and the internal notes for one pastor, together: the notes call starts NOTES_OFFSET_SECONDS
+        later so the write-up's prefill can fill the provider's prompt cache with their shared prefix first."""
+        plan, summaries, tables = job
+        pastor = plan['pastor']
+        with ThreadPoolExecutor(max_workers=2) as pair:
+            profile_future = pair.submit(caller.call, 'profile', PROFILE_POLICY, profile_messages(names[pastor], summaries), pastor)
+            time.sleep(NOTES_OFFSET_SECONDS)
+            notes_future = pair.submit(caller.call, 'notes', NOTES_POLICY, notes_messages(names[pastor], summaries, tables), pastor)
+            record, notes = profile_future.result(), notes_future.result()
+        with progress:
+            echo(f"write-up done ({names[pastor]}); {status()}")
+        return record, notes
+
     try:
+        # Phase 1: every pastor's sermon summaries share one pool (deepinfra_workers requests in flight).
+        jobs = [(plan, item) for plan in plans for item in plan['items']]
+        with ThreadPoolExecutor(max_workers=deepinfra_workers()) as pool:
+            records = list(pool.map(summarize, jobs))     # results stay in job order
+        by_job = iter(records)
+        prepared = []
         for plan in plans:
             pastor = plan['pastor']
-            summaries, dropped_quotes, done = [], 0, [0]
-            def summarize(item):
-                record = caller.call('summary', SUMMARY_POLICY, item['messages'], f"v{item['sermon']['video_id']}")
-                with progress:
-                    done[0] += 1
-                    entries = caller.ledger.summary_entries()
-                    spent = sum((Decimal(e['actual_usd']) for e in entries if e['status'] == 'resolved'), Decimal(0))
-                    open_ = [e for e in entries if e['status'] == 'reserved']
-                    held = sum((Decimal(e['reserved_usd']) for e in open_), Decimal(0))
-                    echo(f"{names[pastor]}: sermon {done[0]}/{len(plan['items'])} done; spent ${spent:.2f}"
-                         + (f"; ${held:.2f} held for {len(open_)} in flight" if open_ else ''))
-                return record
-            with ThreadPoolExecutor(max_workers=deepinfra_workers()) as pool:
-                records = list(pool.map(summarize, plan['items']))   # results stay in sermon order
-            for item, record in zip(plan['items'], records):
+            summaries, dropped_quotes = [], 0
+            for item in plan['items']:
+                record = next(by_job)
                 if record is None:
                     continue
                 answer = record['answer']
@@ -184,26 +215,31 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
                                       usd=record.get('usd')))
             report = assemble(pastor, sermons, scored, measured, table, dimensions, fit)
             measures = measure_rows(pastor, table, scales)
+            prepared.append(dict(plan=plan, summaries=summaries, dropped_quotes=dropped_quotes, report=report, measures=measures,
+                                 tables=tables_text(report, measures, fit['pastors'][pastor], concerns)))
+        # Phase 2: every pastor's write-up and notes at once (the per-model worker limit still applies).
+        ready = [x for x in prepared if x['summaries']]
+        with ThreadPoolExecutor(max_workers=max(1, len(ready))) as pool:
+            outcomes = dict(zip((x['plan']['pastor'] for x in ready),
+                                pool.map(written_up, [(x['plan'], x['summaries'], x['tables']) for x in ready])))
+        for x in prepared:
+            plan, pastor, summaries = x['plan'], x['plan']['pastor'], x['summaries']
+            record, notes = outcomes.get(pastor, (None, None))
             profile = None
-            if summaries:
-                record = caller.call('profile', PROFILE_POLICY, profile_messages(names[pastor], summaries), pastor)
-                if record is not None:
-                    profile, warnings = check_profile(record['answer'], len(summaries))
-                    profile['warnings'], profile['usd'] = warnings, record.get('usd')
-                notes = caller.call('notes', NOTES_POLICY, notes_messages(
-                    names[pastor], summaries, tables_text(report, measures, fit['pastors'][pastor], concerns)), pastor)
-                if profile is not None:
-                    profile['measure_notes'] = [m for m in ((notes or {}).get('answer') or {}).get('measure_notes', [])
-                                                if m.get('measure') and m.get('note')]
-                    profile['notes_usd'] = (notes or {}).get('usd')
-                    profile['cache'] = dict(write_up_input=(record or {}).get('input_tokens'),
-                                            notes_input=(notes or {}).get('input_tokens'),
-                                            notes_cached=(notes or {}).get('cached_tokens'))
+            if record is not None:
+                profile, warnings = check_profile(record['answer'], len(summaries))
+                profile['warnings'], profile['usd'] = warnings, record.get('usd')
+                profile['measure_notes'] = [m for m in ((notes or {}).get('answer') or {}).get('measure_notes', [])
+                                            if m.get('measure') and m.get('note')]
+                profile['notes_usd'] = (notes or {}).get('usd')
+                profile['cache'] = dict(write_up_input=record.get('input_tokens'),
+                                        notes_input=(notes or {}).get('input_tokens'),
+                                        notes_cached=(notes or {}).get('cached_tokens'))
             dossier = dict(version=VERSION, pastor=pastor, name=names[pastor], concerns=concerns['version'],
-                           fit=fit['pastors'][pastor], ranked_of=len(fit['ranked']), report=report, measures=measures,
-                           summaries=summaries, profile=profile, dropped_quotes=dropped_quotes,
-                           interview_only=concerns.get('interview_only', []), concerns_list=concerns['concerns'],
-                           model=SUMMARY_POLICY.model,
+                           fit=fit['pastors'][pastor], ranked_of=len(fit['ranked']), report=x['report'],
+                           measures=x['measures'], summaries=summaries, profile=profile,
+                           dropped_quotes=x['dropped_quotes'], interview_only=concerns.get('interview_only', []),
+                           concerns_list=concerns['concerns'], model=SUMMARY_POLICY.model,
                            failures=[f for f in caller.failures if f['label'] == pastor
                                      or f['label'] in {f"v{i['sermon']['video_id']}" for i in plan['items']}])
             folder = target / f'profile-{pastor[1:]}'
