@@ -1,5 +1,25 @@
 # Current agent handoff
 
+**2026-11-26 (late night, later): pilot-1 ran and FAILED its review; refresh-report read; top-10 refresh on hold.**
+- **Runs.** Reclassify $0.547 (two invocations). Outcomes: 11 rescored (`stale`), 1420 graduation `dropped`, 4190
+  mission report `no_jev_sermon` (dropped), 6 `jev_unresolved` (895, 455, 1275, 1278, 1284, 1502: gate says sermon but
+  Jev's boundary step answered no_clear_boundary; old classification and scores kept, `96616da`). Fixed scoring grid
+  built (`efa2e53`) before `score-added`.
+- **Pilot review against the fixed criteria: FAIL.** Drops PASS (1420, 4190); 1643 PASS (keeps start, excludes Q&A);
+  895 FAIL (no Jev window); Wamack partial (4 of 11 unresolved; 4079 starts late, 1276 ends early); 498 ends early.
+  The failing component is Jev's boundary selection (no_clear_boundary on full services, mid-sermon cuts).
+- **refresh-report** (`<base>/evaluation/benchmark-explainer-v1/refresh/pilot-1/REPORT.md`). 1 of 9 profiles moved:
+  Jaime Kowlessar (3 sermons) crossed the W1 floor, rank 48 to 21, driven by v498, one of the early-ending windows.
+  Wamack (top-10, rank 5 to 3) changed +0.15, under the 0.2 rule. The rebuilt "before" no longer reproduces the saved
+  v4 ranks (the pool was rescored since). The report's verdict said "full reclassification is justified"; that
+  overstated the §18 rule, which decides only on top-10 profiles. Fixed in `d1204e2`: a partial run now says it is not
+  the decision test.
+- **Next (proposed, not approved).** Hold the top-10 refresh (~$4.60): with the boundary step failing on full
+  services it would keep the old windows for exactly the recordings that leak (Wamack). Prepare the Jev boundary
+  failure cases (895, 455, 1275, 1278, 1284, 1502, plus 498, 4079, 1276 early/late cuts) with saved questions, state
+  and answers, and classify each as extraction failure, missing context, contract failure or valid uncertainty before
+  any producer change.
+
 **2026-11-26 (late night): refresh built (spec §18); pilot planned, not run.** Commits `592e7d2` (transport usage
 observer), `06454a7` (staleness guard), `e0fb989` (`refresh`), `15c00c9` (`refresh-report`), `fb59e83` (fatal Jev errors no longer become fallback
 classifications in `pte reclassify` either; abstained sermons are restored). `pilot-1` plan written
