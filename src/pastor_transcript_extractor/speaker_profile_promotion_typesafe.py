@@ -487,7 +487,9 @@ def _build_promotion_evidence_context(
                 "extracted_speaker_credit": claim.explicit_speaker_attribution,
                 "explicit_speaker_attribution": database.is_confirmed_speaker_name_claim(claim),
                 "confirmed_identity": database.is_confirmed_speaker_name_claim(claim),
-                "name_review": database.get_effective_name_claim_review(claim.id),
+                # A list, not the stored tuple: the state must survive its JSON round trip, or a judgment written in
+                # this run fails to replay ("could not replay promotion judgment"). The fingerprint is unchanged.
+                "name_review": _json_compatible(database.get_effective_name_claim_review(claim.id)),
             }
         )
     relevant_observation_ids = {
