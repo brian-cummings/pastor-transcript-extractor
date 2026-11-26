@@ -16,7 +16,9 @@ class FakeTransport:
 
     def chat(self, messages, *, response_format=None):
         self.calls.append(self.policy.reasoning_effort)
-        if self.policy is dossier.SUMMARY_POLICY:
+        if self.policy is dossier.NOTES_POLICY:
+            answer = dict(measure_notes=[dict(measure='Christ-centered', note='Matches the sermons.')])
+        elif self.policy is dossier.SUMMARY_POLICY:
             user = messages[1]['content']
             block_text = user.split('[block 0 at 0:00 |', 1)[1].split('\n', 1)[1].split('\n', 1)[0]
             quote = ' '.join(block_text.split()[:8])
@@ -31,7 +33,6 @@ class FakeTransport:
                           arcs=[dict(title='A series', text='Builds.', sermons=[1, 2])],
                           positions=[dict(question='Secret rapture?', stance='He rejects it.', sermons=[2]),
                                      dict(question='Ghost?', stance='None.', sermons=[])],
-                          measure_notes=[dict(measure='Christ-centered', note='Matches the sermons.')],
                           interview_checks=['Ask about mentoring.', 'Ask why his score is below the floor.'],
                           bottom_line='Conservative on Sabbath.')
         return di.ChatResult(content=json.dumps(answer), reasoning='r', finish_reason='stop', model=self.policy.model,
@@ -52,6 +53,16 @@ class QuoteTests(unittest.TestCase):
                                                dict(block=3, text='the grace of God is earned by our works')], excerpts)
         self.assertEqual([q['clock'] for q in kept], ['3:00'])
         self.assertEqual(len(dropped), 1)
+
+
+class MessageTests(unittest.TestCase):
+    def test_write_up_and_notes_share_a_cacheable_prefix_and_only_the_notes_see_numbers(self):
+        summaries = [dict(title='T', main_point='M', summary='S', key_points=['k'])]
+        write_up = dossier.profile_messages('Pastor One', summaries)
+        notes = dossier.notes_messages('Pastor One', summaries, '- Grace first: -0.2, below typical')
+        self.assertEqual(write_up[:2], notes[:2])
+        self.assertNotIn('-0.2', json.dumps(write_up))
+        self.assertIn('-0.2', notes[-1]['content'])
 
 
 class RunTests(unittest.TestCase):
@@ -87,7 +98,7 @@ class RunTests(unittest.TestCase):
                                         transport_for=lambda policy: FakeTransport(policy, calls))
                 again = runner.run(base, concerns_path, min_sermons=1, ceiling_usd=Decimal('2'), echo=lambda *_: None,
                                    transport_for=lambda policy: FakeTransport(policy, calls))
-            self.assertEqual(sorted(calls), ['high', 'low', 'low'])         # the rerun was served from the cache
+            self.assertEqual(sorted(calls), ['high', 'low', 'low', 'medium'])   # the rerun was served from the cache
             saved = json.loads((Path(result['written'][0]).parent / 'dossier.json').read_text())
             self.assertEqual([s['title'] for s in saved['summaries']], ['First', 'Second'])   # sermon order kept
             self.assertEqual(again['requests'], 0)

@@ -27,7 +27,9 @@ SUMMARY_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_us
                             output_cap=32768, reasoning_effort='low', timeout_seconds=900.0)
 PROFILE_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_usd_per_million='2.60',
                             output_cap=65536, reasoning_effort='high', timeout_seconds=1800.0)
-EXPECTED_OUTPUT_TOKENS = {'summary': 15000, 'profile': 30000}   # planning estimate only; the ledger reserves the cap
+NOTES_POLICY = ChatPolicy(model=MODEL, input_usd_per_million='1.30', output_usd_per_million='2.60',
+                          output_cap=32768, reasoning_effort='medium', timeout_seconds=900.0)
+EXPECTED_OUTPUT_TOKENS = {'summary': 15000, 'profile': 30000, 'notes': 8000}   # planning estimate only; the ledger reserves the cap
 JSON_FORMAT = {'type': 'json_object'}
 MEASUREMENT_TALK = re.compile(r'\b(scores?|scored|measured|measures?|floor|want side|z[- ]score|concern score|'
                               r'below typical|above typical|the analysis)\b', re.I)
@@ -48,39 +50,43 @@ Return JSON only:
  "uncertain": "anything the material leaves unclear, or an empty string"}
 Give one or two quotes. Copy them exactly from the block text, including its wording mistakes."""
 
-PROFILE_SYSTEM = """You write the preaching profile of one pastor for a church member reviewing candidates.
-You are given numbered summaries of his sermons, in recording order, and tables measured from the full corpus: his
-distinctive traits against about one hundred other preachers, plain preaching measures, and his scores on the church's
-concerns. The tables are facts; use them, and do not restate their numbers unless they help.
+# The write-up and the internal notes share one system message and the summaries as the first user message, so the
+# provider's prompt cache can reuse that prefix; only the task after it differs. The write-up never sees a number.
+SHARED_SYSTEM = """You read the sermon summaries of one pastor for a church member reviewing candidates. The summaries
+come first; the task follows them. Return JSON only."""
+
+PROFILE_TASK = """Task: write his preaching profile for the reviewer, from the summaries alone.
 Read across the sermons, not only within each one:
 - Arcs: sermons that form a series or a sequence building one argument (for example a run through a book, or topics
   that lead from one question to the next). Say how the argument develops from sermon to sermon.
 - Positions: specific questions on which he takes a clear stance (doctrine, prophecy, ethics, church, society). State
   the question and his stance in his terms, with the sermons where he says it. Include stances that are unusual or that
   a church would want to know, not only common ones.
-- Where the measures and the sermons disagree: if a concern score or trait seems to contradict what the summaries
-  show, say which and offer the likely reason (for example, the measure counts explicit statements of one kind while
-  he expresses the idea another way). Do not change or argue with the numbers.
 Rules:
 - Every theme, arc and position must cite the numbers of the sermons it rests on. One sermon is allowed but must be
   said.
 - Describe stances with what he says; never use ideology labels (liberal, conservative, progressive, fundamentalist,
   Christian nationalist and the like).
 - Name concrete things an interviewer should check (claims to verify, emphases to ask about).
-- Everything except "measure_notes" is read by the reviewer: there, never mention scores, measures, traits, floors,
-  the church's concerns as scored, or this analysis. Speak only about what he preaches. Put anything about the numbers
-  in "measure_notes" alone.
 Return JSON only:
 {"overview": "2 short paragraphs: who he comes across as and the idea that ties his preaching together",
  "preaching_style": "1 to 2 paragraphs: how his sermons are built and delivered, strengths and cautions",
  "arcs": [{"title": "short heading", "text": "2 to 4 sentences on how the argument develops", "sermons": [numbers]}],
  "positions": [{"question": "the question, briefly", "stance": "his stance in 1 to 2 sentences", "sermons": [numbers]}],
  "outlook": [{"theme": "short heading", "text": "2 to 4 sentences", "sermons": [numbers]}],
- "measure_notes": [{"measure": "concern or trait name", "note": "how it compares with the sermons, and why"}],
  "interview_checks": ["specific things to verify or ask"],
  "bottom_line": "1 short paragraph"}"""
 
-PROFILE_PROMPT_VERSION = 'profile-v3-reader-facing'
+NOTES_TASK = """Task: an internal note for the people running the analysis, not for the reviewer. Below are measurements
+of his preaching from the full corpus. Where a measurement seems to contradict what the summaries show, say which and
+give the likely reason (for example, the measure counts explicit statements of one kind while he expresses the idea
+another way). Where they agree, leave it out. Do not change or argue with the numbers.
+Return JSON only: {"measure_notes": [{"measure": "the measurement's name", "note": "how it compares with the sermons, and why"}]}
+
+Measurements:
+"""
+
+PROFILE_PROMPT_VERSION = 'profile-v4-separate-notes'
 
 
 def digest(value: Any) -> str:
@@ -113,11 +119,21 @@ def summary_messages(sermon: Mapping, built: Mapping) -> list[dict]:
     return [dict(role='system', content=SUMMARY_SYSTEM), dict(role='user', content=user)]
 
 
-def profile_messages(name: str, summaries: Sequence[Mapping], tables: str) -> list[dict]:
+def _summaries_text(name: str, summaries: Sequence[Mapping]) -> str:
     listed = '\n\n'.join(f"Sermon {i}: {s['title']}\nMain point: {s['main_point']}\n{s['summary']}\nKey points: "
                          + '; '.join(s.get('key_points', [])) for i, s in enumerate(summaries, 1))
-    user = f"Pastor: {name}\n\nSermon summaries:\n\n{listed}\n\nMeasured from the full corpus:\n{tables}"
-    return [dict(role='system', content=PROFILE_SYSTEM), dict(role='user', content=user)]
+    return f"Pastor: {name}\n\nSermon summaries, in recording order:\n\n{listed}"
+
+
+def profile_messages(name: str, summaries: Sequence[Mapping]) -> list[dict]:
+    return [dict(role='system', content=SHARED_SYSTEM), dict(role='user', content=_summaries_text(name, summaries)),
+            dict(role='user', content=PROFILE_TASK)]
+
+
+def notes_messages(name: str, summaries: Sequence[Mapping], tables: str) -> list[dict]:
+    """Same system message and summaries as the write-up (a shared, cacheable prefix), then the internal task."""
+    return [dict(role='system', content=SHARED_SYSTEM), dict(role='user', content=_summaries_text(name, summaries)),
+            dict(role='user', content=NOTES_TASK + tables)]
 
 
 def parse_json(content: str) -> dict:
@@ -220,10 +236,8 @@ def check_profile(answer: Mapping, sermon_count: int) -> tuple[dict, list[str]]:
     checked = dict(answer,
                    outlook=_cited(answer.get('outlook'), 'theme', 'Theme', sermon_count, warnings),
                    arcs=_cited(answer.get('arcs'), 'title', 'Arc', sermon_count, warnings),
-                   positions=_cited(answer.get('positions'), 'question', 'Position', sermon_count, warnings),
-                   measure_notes=[m for m in answer.get('measure_notes') or [] if m.get('measure') and m.get('note')])
-    reader = {k: v for k, v in answer.items() if k != 'measure_notes'}
-    leaks = sorted({m.group(0).lower() for m in MEASUREMENT_TALK.finditer(json.dumps(reader, ensure_ascii=False))})
+                   positions=_cited(answer.get('positions'), 'question', 'Position', sermon_count, warnings))
+    leaks = sorted({m.group(0).lower() for m in MEASUREMENT_TALK.finditer(json.dumps(answer, ensure_ascii=False))})
     if leaks:
         warnings.append(f"Measurement talk in reviewer-facing text despite the rule: {', '.join(leaks)}")
     labels = sorted({m.group(0).lower() for m in IDEOLOGY_LABELS.finditer(json.dumps(answer, ensure_ascii=False))})

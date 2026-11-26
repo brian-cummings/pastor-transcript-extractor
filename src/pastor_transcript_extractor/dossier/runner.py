@@ -17,7 +17,8 @@ from ..bound_claims.common import ensure_outside_repository, read_json, watch_ur
 from ..church_fit import reading
 from ..deepinfra_transport import deepinfra_workers
 from ..pastor_report import assemble
-from . import (PROFILE_POLICY, SUMMARY_POLICY, VERSION, Caller, check_profile, expected_usd, profile_messages,
+from . import (NOTES_POLICY, PROFILE_POLICY, SUMMARY_POLICY, VERSION, Caller, check_profile, expected_usd,
+               notes_messages, profile_messages,
                summary_messages, verify_quotes)
 from .sermon_input import build
 
@@ -135,9 +136,9 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
     caller = Caller(root / 'cache', ledger=None, transport_for=transport_for)
     pending = [i for p in plans for i in p['items'] if caller.cached('summary', SUMMARY_POLICY, i['messages']) is None]
     estimate = dict(pastors=[names[p['pastor']] for p in plans], sermons=sum(len(p['items']) for p in plans),
-                    summary_requests=len(pending), profile_requests=len(plans),
+                    summary_requests=len(pending), profile_requests=len(plans), notes_requests=len(plans),
                     expected_usd=str(round(sum(expected_usd(SUMMARY_POLICY, i['messages'], 'summary') for i in pending)
-                                           + len(plans) * PROFILE_POLICY.cost(25000, 30000), 2)),
+                                           + len(plans) * (PROFILE_POLICY.cost(25000, 30000) + NOTES_POLICY.cost(25000, 8000)), 2)),
                     words_sent_share=round(sum(i['built']['stats']['words_sent'] for p in plans for i in p['items'])
                                            / max(1, sum(i['built']['stats']['words'] for p in plans for i in p['items'])), 2),
                     ceiling_usd=str(ceiling_usd), workers=deepinfra_workers(), output=str(target))
@@ -152,7 +153,7 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
     run_dir = target / 'runs' / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     run_dir.mkdir(parents=True, exist_ok=True)
     caller.ledger = PilotLedger(run_dir / 'ledger.json', ceiling_usd=ceiling_usd,
-                                ceiling_attempts=len(pending) + len(plans) + 2, journal=True)
+                                ceiling_attempts=len(pending) + 2 * len(plans) + 2, journal=True)
     written, progress = [], threading.Lock()
     try:
         for plan in plans:
@@ -185,11 +186,16 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
             measures = measure_rows(pastor, table, scales)
             profile = None
             if summaries:
-                record = caller.call('profile', PROFILE_POLICY, profile_messages(
-                    names[pastor], summaries, tables_text(report, measures, fit['pastors'][pastor], concerns)), pastor)
+                record = caller.call('profile', PROFILE_POLICY, profile_messages(names[pastor], summaries), pastor)
                 if record is not None:
                     profile, warnings = check_profile(record['answer'], len(summaries))
                     profile['warnings'], profile['usd'] = warnings, record.get('usd')
+                notes = caller.call('notes', NOTES_POLICY, notes_messages(
+                    names[pastor], summaries, tables_text(report, measures, fit['pastors'][pastor], concerns)), pastor)
+                if profile is not None:
+                    profile['measure_notes'] = [m for m in ((notes or {}).get('answer') or {}).get('measure_notes', [])
+                                                if m.get('measure') and m.get('note')]
+                    profile['notes_usd'] = (notes or {}).get('usd')
             dossier = dict(version=VERSION, pastor=pastor, name=names[pastor], concerns=concerns['version'],
                            fit=fit['pastors'][pastor], ranked_of=len(fit['ranked']), report=report, measures=measures,
                            summaries=summaries, profile=profile, dropped_quotes=dropped_quotes,
@@ -296,7 +302,8 @@ def internal_notes(d: Mapping) -> str:
     lines += ['## Checks', '', f"- Quotes dropped because they did not match the transcript: {d['dropped_quotes']}."]
     lines += [f'- {w}' for w in p.get('warnings', [])]
     lines += [f"- Failed request: {f['label']} ({f['error'][:200]})" for f in d['failures']]
-    spent = [s.get('usd') for s in d['summaries'] if s.get('usd')] + ([p['usd']] if p.get('usd') else [])
+    spent = ([s.get('usd') for s in d['summaries'] if s.get('usd')] + ([p['usd']] if p.get('usd') else [])
+             + ([p['notes_usd']] if p.get('notes_usd') else []))
     lines += ['', f"Cost of the requests behind this dossier: ${sum(Decimal(x) for x in spent):.2f} "
               '(cached answers count at their original cost).']
     return '\n'.join(lines) + '\n'
