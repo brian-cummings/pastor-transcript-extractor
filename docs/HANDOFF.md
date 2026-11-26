@@ -34,6 +34,15 @@
   W5 +1.6 to +0.7. The pool doubling moved "typical" too. His new A1 flag is a false positive ("Please go vote… but
   don't put your hope in it"). Counting a series as one unit was raised; Brian is skeptical it is worth another moving
   part, so it is not proposed. The floor rule would also exclude Korp (W3 -0.36 below typical).
+- **Concerns v3 and the floor (built, `a708ebd`).** `peachtree-hills-v3.json` (Brian approved): floor on W1 and W2 (at
+  least typical, or ranked after everyone who meets them); W3 renamed "Practical, concrete preaching" and lowered to
+  medium (the discipleship topic is in about 38% of a typical pastor's blocks; the equipping skill moved to
+  `interview_only`); W5 Service raised to high (questionnaire Q11, Q21-Q23, Q28, Q29 and the pastor summary), not a
+  floor. Reading: `<base>/evaluation/church-fit/peachtree-hills-v3/FIT.md`; 37 of 101 meet both floors; Korp back to
+  #12, Kimbley #39, Asscherick below both floors. Validation v2 (`church-fit-validation-v2/RESULT.md`): PASS 4 of 5
+  again — Michael, Waters, Dustin Hall, Wamack match; Ronald Isreal does not (his rank rests on service in 3 of 12
+  sermons). Finding: concern scores weigh the pool share, not breadth, so a concern concentrated in a few sermons can
+  carry a pastor once its weight rises.
 - **Sermon rule and recording-format audit.** Brian's rule: one principal speaker preaching; seminars in.
   `pte reclassify --gate-only` (report-only, question `recording-program-format-v1`, two Nouls) passed its frozen
   check set 20/20, 0/5, 0/26 and audited 2,125 accepted recordings ($0.06): 114 out, 570 review. Transcript reading
