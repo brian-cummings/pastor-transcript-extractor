@@ -314,16 +314,26 @@ def run_score(base_dir: Path, *, check_only: bool, echo=print) -> dict:
 # ---- steps 4 to 9 -------------------------------------------------------------------------------------------------------
 
 def run_score_added(base_dir: Path, *, ceiling_usd: str, check_only: bool = False, workers: int = 1, echo=print) -> dict:
-    """A separately capped Jev round for kept sermons that have no signals yet (recordings from add-sermons)."""
+    """A separately capped Jev round for kept sermons that have no signals yet, or whose signals are stale (their
+    blocks changed); stale signals move to `replaced-signals/` first. Unchanged blocks are cache hits."""
     out, evaluation, _ = _paths(base_dir)
     _need(out / 'score.json', 'score')
-    missing = [s for s in _active_sermons(out) if not (out / 'signals' / f"v{s['video_id']}.json").exists()]
+    active = _active_sermons(out)
+    stale = score.stale_video_ids(out, active)
+    missing = [s for s in active if s['video_id'] in set(stale) or not (out / 'signals' / f"v{s['video_id']}.json").exists()]
     if not missing:
         raise ValueError('Every kept sermon is already scored; nothing to add')
     if check_only:
-        return score.census(out, evaluation, missing, seed=False) | dict(ceiling_usd=ceiling_usd)
+        return score.census(out, evaluation, missing, seed=False) | dict(ceiling_usd=ceiling_usd, stale_rescored=stale)
     from decimal import Decimal
     from ..bound_claims.extract import git_state
+    if stale and git_state()['dirty']:
+        raise ValueError('Uncommitted source changes: commit before the paid step so the run is reproducible')
+    replaced = out / 'replaced-signals'
+    for video in stale:   # kept, never overwritten: the scores these blocks replace
+        target = replaced / f'v{video}.{len(list(replaced.glob(f"v{video}.*.json")))}.json'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        (out / 'signals' / f'v{video}.json').rename(target)
     return score.run_round(out, evaluation, missing, ceiling_usd=Decimal(ceiling_usd), workers=workers, state=git_state,
                            echo=echo)
 

@@ -512,3 +512,22 @@ $0.48 to rescore, ceiling $1.00. Pass (handoff): 1420 (graduation) and 4190 (mis
 Mills) covers his Genesis preaching from about minute 10 to 25; Wamack's windows exclude the service segments and keep
 his preaching; 1643 (Henry Johnson) keeps its start and excludes the Q&A. A failure is reported; the classifier is not
 tuned to pass.
+
+### 18.1 Fixed scoring grid (Brian, 2026-11-26: "build the fixed-grid change")
+
+Reclassifying swapped the explainer's blocks with the classifier's grid (old `timestamp-blocks-v2`, about 90 s,
+per-block caption normalization; Jev `typesafe-normalized-component-bounded-boundaries-v6`, 60 s): on 1643, 0 of 47
+new blocks matched an old one, so every saved answer missed. Now (`benchmark_explainer/grid.py`):
+- Local-LLM classifications: unchanged (final-pass blocks labelled `sermon`).
+- Jev classifications: the frozen grid (`grids/v<id>.json`, written by `refresh` from the classification it
+  replaces; else the earliest refresh archive; else the current final pass), cut to the sermon window. A block whose
+  segments all lie inside is kept unchanged (cache hit). An edge block keeps the segments whose midpoint is inside and
+  its text is rebuilt by the rule that reproduces its saved text exactly (per-block normalization, recording-wide
+  caption units, or plain lines; on 40 sampled sermons one of them reproduced every block in 39); if none does, the
+  whole block is kept when its midpoint is inside, dropped otherwise. Window stretches the frozen grid does not cover
+  take the current classification's blocks.
+- Staleness compares blocks by content (seconds and text), not position. `score-added` rescores stale sermons too,
+  moving their old signals to `replaced-signals/` first. This also applies the window to the 181 Jev-era sermons
+  (their labelled blocks ran past it by 5% on average), so they are rescored once, at the cost of their edge blocks.
+- Pilot-1's 11 reclassified sermons: 205 blocks reused unchanged, 17 edge blocks cut, 0 fallbacks, 24 blocks from
+  the Jev grid where the window extends past the old grid; no scored words outside the window.

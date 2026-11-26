@@ -18,7 +18,9 @@ def proposed(labels, *, model='gemma3:4b', window=(0.0, 400.0), status='accepted
     return dict(classification=dict(model=model, blocks=blocks,
                                      classifications=[dict(block_id=i, label=l) for i, l in enumerate(labels)]),
                 sermon_window=dict(start_seconds=window[0], end_seconds=window[1]) if window else None,
-                final_disposition=dict(status=status), segments=[])
+                final_disposition=dict(status=status),
+                segments=[dict(start_seconds=b['start_seconds'], end_seconds=b['end_seconds'], text=b['text'], label='sermon')
+                          for b in blocks])
 
 
 def write(path: Path, payload) -> Path:

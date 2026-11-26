@@ -159,7 +159,7 @@ def add(out: Path, sermons: list[dict], *, ceiling_usd: Decimal, check_only: boo
         chosen = routed(signals)
         if not chosen:
             continue
-        _, blocks, contexts = score.sermon_blocks(sermon['extraction_path'])
+        _, blocks, contexts = score.sermon_blocks(out, sermon)
         blocks = [b for b in blocks if b.block_id in chosen]
         cache = score.cache_for(out, sermon['video_id'])
         missing = sum(1 for b in blocks if not any(cache._pack_path(PACK, i).exists()

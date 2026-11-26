@@ -24,6 +24,7 @@ from ..bound_claims.ledger import PilotLedger
 from .. import jev_transport
 from ..sermon_classifier_typesafe import TypeSafeBlockCache
 from ..thought_units import arms, public_set
+from . import grid
 
 from ..inference_defaults import DEFAULT_TYPESAFE_MODEL as MODEL   # the one pinned Jev model
 CEILING_USD = Decimal('15.00')
@@ -49,23 +50,29 @@ def order(out: Path) -> str:
 SEED_SETS = ('thought-unit-experiment-v1/public-life-set-v1', 'thought-unit-experiment-v1/public-life-set-v2')
 
 
-def sermon_blocks(extraction_path: str):
-    proposed = read_json(Path(extraction_path))
-    units = public_set.unit_records(public_set.sermon_blocks(proposed))
+def sermon_units(out: Path, sermon: Mapping[str, Any], proposed: Mapping[str, Any] | None = None) -> list[dict]:
+    """The explainer's blocks for one sermon (`grid.scoring_blocks`: labels for local-LLM classifications, the fixed
+    grid cut to the window for Jev ones), numbered in order."""
+    blocks, _ = grid.scoring_blocks(out, sermon, proposed)
+    return public_set.unit_records(blocks)
+
+
+def sermon_blocks(out: Path, sermon: Mapping[str, Any]):
+    proposed = read_json(Path(sermon['extraction_path']))
+    units = sermon_units(out, sermon, proposed)
     blocks, contexts = arms.transcript_blocks(units, proposed['segments'])
     return units, blocks, contexts
 
 
 def _block_key(block: Mapping[str, Any]) -> tuple:
-    return block['ordinal'], block['block_id'], block['start_seconds'], block['end_seconds'], block['text']
+    return block['start_seconds'], block['end_seconds'], block['text']
 
 
 def is_stale(out: Path, sermon: Mapping[str, Any]) -> bool:
-    """Saved signals were scored from different sermon blocks than the sermon's file now gives (it was reclassified,
-    so its window or blocks changed). Blocks are compared by position, id, seconds and text."""
+    """Saved signals were scored from different blocks than the sermon now has (reclassified, or its window moved).
+    Compared by content (seconds and text), so a block added at the front does not change the others."""
     saved = read_json(out / 'signals' / f"v{sermon['video_id']}.json")['blocks']
-    units = public_set.unit_records(public_set.sermon_blocks(read_json(Path(sermon['extraction_path']))))
-    return [_block_key(u) for u in units] != [_block_key(b) for b in saved]
+    return [_block_key(u) for u in sermon_units(out, sermon)] != [_block_key(b) for b in saved]
 
 
 def stale_video_ids(out: Path, sermons: list[Mapping[str, Any]]) -> list[int]:
@@ -92,7 +99,7 @@ def census(out: Path, evaluation_root: Path, sermons: list[dict], *, seed: bool)
     per_block = {letter: SIGNAL_COUNTS[letter] for letter in letters}
     for sermon in sermons:
         sermon_misses = {letter: 0 for letter in letters}
-        _, blocks, contexts = sermon_blocks(sermon['extraction_path'])
+        _, blocks, contexts = sermon_blocks(out, sermon)
         blocks_total += len(blocks)
         cache = cache_for(out, sermon['video_id'])
         roots = seed_roots(evaluation_root, sermon)
@@ -128,7 +135,7 @@ def ledger_for(out: Path, ceiling_attempts: int, *, path: Path | None = None, ce
 
 def score_sermon(out: Path, sermon: Mapping[str, Any], client, failures: list, echo=print) -> dict:
     """All packs for one sermon; a failing pack call is recorded and the rest continue."""
-    units, blocks, contexts = sermon_blocks(sermon['extraction_path'])
+    units, blocks, contexts = sermon_blocks(out, sermon)
     cache = cache_for(out, sermon['video_id'])
     table: dict[int, dict[str, float]] = {b.block_id: {} for b in blocks}
     calls = 0

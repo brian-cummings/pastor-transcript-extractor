@@ -99,13 +99,14 @@ def status(payload: Mapping[str, Any]) -> str | None:
     return disposition.get('status')
 
 
-def outside_share(payload: Mapping[str, Any]) -> float | None:
+def outside_share(payload: Mapping[str, Any], blocks: list[dict] | None = None) -> float | None:
     """Share of the words in the sermon blocks whose midpoint lies outside the saved sermon window."""
     w = window(payload)
-    try:
-        blocks = public_set.sermon_blocks(payload)
-    except (KeyError, ValueError):
-        return None
+    if blocks is None:
+        try:
+            blocks = public_set.sermon_blocks(payload)
+        except (KeyError, ValueError):
+            return None
     words = sum(len(b['text'].split()) for b in blocks)
     if not w or not words:
         return None
@@ -114,13 +115,15 @@ def outside_share(payload: Mapping[str, Any]) -> float | None:
     return round(out / words, 4)
 
 
-def summary_of(payload: Mapping[str, Any]) -> dict:
-    try:
-        blocks = len(public_set.sermon_blocks(payload))
-    except (KeyError, ValueError):
-        blocks = 0
+def summary_of(payload: Mapping[str, Any], blocks: list[dict] | None = None) -> dict:
+    """`blocks`: the explainer's blocks when known (after a refresh); otherwise the labelled sermon blocks."""
+    if blocks is None:
+        try:
+            blocks = public_set.sermon_blocks(payload)
+        except (KeyError, ValueError):
+            blocks = []
     return dict(model=(payload.get('classification') or {}).get('model'), status=status(payload), window=window(payload),
-                sermon_blocks=blocks, outside_window_share=outside_share(payload))
+                sermon_blocks=len(blocks), outside_window_share=outside_share(payload, blocks))
 
 
 class LedgerObserver:
@@ -170,6 +173,8 @@ def archive(folder: Path, out: Path, sermon: Mapping[str, Any], measured: Mappin
     if signals.exists():
         shutil.copy2(signals, target / 'signals.json')
     write_json(target / 'measured.json', measured.get(str(sermon['video_id'])))
+    from . import grid
+    grid.freeze(out, sermon['video_id'], read_json(target / 'proposed.json'), source=f'refresh {folder.name}')
     write_json(target / 'archived.json', dict(extraction_path=str(proposed), had_audit=audit.exists(),
                                               had_signals=signals.exists()))
 
@@ -302,7 +307,8 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
                     echo(f"{number}/{len(planned)} v{key}: failed ({type(error).__name__})")
                     continue
                 payload = read_json(Path(sermon['extraction_path']))
-                after = summary_of(payload)
+                from . import grid
+                after = summary_of(payload, grid.scoring_blocks(out, sermon, payload)[0] if grid.is_jev(payload) else None)
                 signals = out / 'signals' / f'v{key}.json'
                 if not str(after['model'] or '').startswith('jev'):
                     # The Jev first pass abstained and the production fallback (local LLM or rules) answered: put the
