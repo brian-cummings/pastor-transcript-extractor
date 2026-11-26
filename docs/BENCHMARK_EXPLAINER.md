@@ -481,7 +481,11 @@ Reclassifying with the Jev-first classifier fixes the source; a full run is abou
    only fall back to rules; refresh then restores the archived files and records `jev_abstained` (the sermon stays
    local-LLM with matching scores). A fatal Jev error (the ceiling, an unknown model, credentials) no longer becomes a
    fallback classification anywhere (`extraction._classify_with_fallback` re-raises it); refresh restores the sermon
-   in progress and stops. Not undone: the neutral speaker evidence reclassification records in the database.
+   in progress and stops. When the Jev first pass finds no sermon, production raises "No semantic classifier produced
+   a sermon candidate" (there is no fallback without the local LLM); refresh records `no_jev_sermon`, drops the
+   recording from the pool and removes its scores (archived), leaving its files unchanged (Brian, 2026-11-26, after
+   pilot-1's first invocation hit this on 1502, a 2.6-hour livestream, and 4190, the mission report). Rows recorded as
+   failures with that message are converted on resume without a new request. Not undone: the neutral speaker evidence reclassification records in the database.
 3. `score-added --ceiling-usd X` rescores the sermons left without signals (existing round, own ledger).
 4. `refresh-report --run NAME --concerns <json>` (free): church fit before (archived signals and measures, dropped
    sermons restored) and after, per refreshed profile, plus each recording's window and outside share before and after.

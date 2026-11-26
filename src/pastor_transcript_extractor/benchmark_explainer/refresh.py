@@ -37,6 +37,24 @@ RESCORE_USD_PER_SERMON = Decimal('0.025')
 ATTEMPTS_PER_SERMON = 400
 MAX_INVOCATIONS = 2
 KEPT_STATUSES = frozenset({'accepted_sermon', 'review_required'})
+# Production's message when the Jev first pass finds no sermon to keep and there is no local LLM to fall back to
+# (`extraction.reclassify_video`). Brian, 2026-11-26: such a recording leaves the pool (outcome `no_jev_sermon`).
+NO_JEV_SERMON = 'No semantic classifier produced a sermon candidate'
+DROPPED_OUTCOMES = frozenset({'dropped', 'no_jev_sermon'})
+
+
+def is_no_jev_sermon(error: BaseException | str) -> bool:
+    return NO_JEV_SERMON in str(error)
+
+
+def latest_gate(extraction_path: str) -> dict | None:
+    """The newest saved Jev recording-gate answer for this recording (choice and probabilities), for the report."""
+    cache = Path(extraction_path).parent / 'inference-cache' / 'typesafe-first'
+    files = sorted(cache.glob('*/recording-gates/*.json'), key=lambda f: f.stat().st_mtime) if cache.exists() else []
+    if not files:
+        return None
+    answer = read_json(files[-1]).get('answer') or {}
+    return dict(choice=answer.get('choice'), probabilities=answer.get('probabilities'))
 
 
 def is_legacy(extraction_path: str) -> bool:
@@ -197,6 +215,20 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
     ledger = PilotLedger(folder / 'ledger.json', ceiling_usd=ceiling_usd, ceiling_attempts=frozen['ceiling_attempts'],
                          journal=True)
     observer = LedgerObserver(ledger)
+
+    def no_jev_sermon(sermon: Mapping[str, Any], before: dict, error: str) -> dict:
+        """Jev found no sermon: drop the recording from the pool and remove its old scores (archived); files stay."""
+        drop([sermon['video_id']])
+        (out / 'signals' / f"v{sermon['video_id']}.json").unlink(missing_ok=True)
+        return dict(video_id=sermon['video_id'], pastor=sermon['pastor'], before=before, outcome='no_jev_sermon',
+                    error=error, gate=latest_gate(sermon['extraction_path']), ledger_usd=str(ledger.committed_usd()))
+
+    by_id = {str(s['video_id']): s for s in planned}
+    for key, row in list(rows.items()):   # rows recorded as failures before this outcome existed
+        if row['outcome'] == 'failed' and is_no_jev_sermon(row.get('error', '')) and key in by_id:
+            rows[key] = no_jev_sermon(by_id[key], row['before'], row['error'])
+            echo(f"v{key}: no Jev sermon (recorded earlier); dropped from the pool")
+    write_json(rows_path, rows)
     try:
         with jev_transport.observed(observer):
             for number, sermon in enumerate(planned, 1):
@@ -215,6 +247,12 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
                     restore(folder, sermon)
                     raise   # the ceiling, an unknown model or bad credentials: stop; finished sermons are kept
                 except Exception as error:   # recorded, never retried in this run; the sermon keeps its old files
+                    if is_no_jev_sermon(error):
+                        rows[key] = no_jev_sermon(sermon, before, f'{type(error).__name__}: {error}')
+                        write_json(rows_path, rows)
+                        echo(f"{number}/{len(planned)} v{key} ({sermon['pastor']}): no Jev sermon; dropped from the pool; "
+                             f"ledger ${ledger.committed_usd()}")
+                        continue
                     rows[key] = dict(video_id=sermon['video_id'], pastor=sermon['pastor'], before=before,
                                      outcome='failed', error=f'{type(error).__name__}: {str(error)[:200]}')
                     write_json(rows_path, rows)
@@ -255,6 +293,7 @@ def run(out: Path, name: str, sermons: list[dict], *, profile_ids: list[int], vi
     done = [r for r in rows.values() if r['outcome'] != 'failed']
     result = dict(run=name, planned=len(planned), finished=len(rows), failed=sum(r['outcome'] == 'failed' for r in rows.values()),
                   dropped=sorted(r['video_id'] for r in done if r['outcome'] == 'dropped'),
+                  no_jev_sermon_dropped=sorted(r['video_id'] for r in done if r['outcome'] == 'no_jev_sermon'),
                   to_rescore=sorted(r['video_id'] for r in done if r['outcome'] == 'stale'),
                   unchanged=sorted(r['video_id'] for r in done if r['outcome'] == 'unchanged'),
                   jev_abstained_restored=sorted(r['video_id'] for r in done if r['outcome'] == 'jev_abstained'),
@@ -276,7 +315,7 @@ def before_inputs(folder: Path, rows: Mapping[str, Mapping], sermons: list[dict]
     done = {int(k): r for k, r in rows.items() if r['outcome'] != 'failed'}
     before_sermons = list(sermons) + [dict(video_id=v, pastor=r['pastor'],
                                            extraction_path=str(folder / 'archive' / f'v{v}' / 'proposed.json'))
-                                      for v, r in sorted(done.items()) if r['outcome'] == 'dropped']
+                                      for v, r in sorted(done.items()) if r['outcome'] in DROPPED_OUTCOMES]
     scored_b, measured_b = dict(scored), dict(measured)
     for video in done:
         archived = folder / 'archive' / f'v{video}'
@@ -319,7 +358,17 @@ def _fmt(value, digits=2):
     return '—' if value is None else (f'{value:+.{digits}f}' if isinstance(value, float) else str(value))
 
 
-def render(name: str, rows: Mapping[str, Mapping], comparison: Mapping, names: Mapping[str, str]) -> str:
+def _status_cell(row: Mapping) -> str:
+    if row['outcome'] == 'no_jev_sermon':
+        gate = row.get('gate') or {}
+        probabilities = gate.get('probabilities') or {}
+        top = ', '.join(f'{k} {v:.2f}' for k, v in sorted(probabilities.items(), key=lambda kv: -kv[1])[:2])
+        return f"no Jev sermon; gate {gate.get('choice') or '?'} ({top})"
+    return (row.get('after') or {}).get('status') or row.get('error', '')
+
+
+def render(name: str, rows: Mapping[str, Mapping], comparison: Mapping, names: Mapping[str, str],
+           titles: Mapping[int, str] | None = None) -> str:
     lines = [f'# Refresh {name}: before and after', '',
              'Ranks after are provisional: pastors outside this run still have scores from local-LLM classifications. '
              f"Rule fixed in advance: a profile moved if its want fit changed by more than {comparison['threshold']} or it "
@@ -335,8 +384,12 @@ def render(name: str, rows: Mapping[str, Mapping], comparison: Mapping, names: M
                      f"{_fmt(r['rank_before'])} | {_fmt(r['rank_after_provisional'])} | "
                      f"{', '.join(r['below_floor_before'] or []) or 'meets'} | {', '.join(r['below_floor_after'] or []) or 'meets'} | "
                      f"{'yes' if r['moved'] else 'no'} |")
-    lines += ['', '## Recordings', '', '| Video | Profile | Outcome | Window before | Window after | Outside before | Outside after | Status after |',
-              '| --- | --- | --- | --- | --- | --- | --- | --- |']
+    dropped = [r for r in rows.values() if r['outcome'] in DROPPED_OUTCOMES]
+    if dropped:
+        lines += ['', f'**Left the pool ({len(dropped)}):** to keep one, remove its "drop" from `sermon_decisions.json` '
+                  'and restore its scores from `archive/v<id>/signals.json`.']
+    lines += ['', '## Recordings', '', '| Video | Title | Profile | Outcome | Window before | Window after | Outside before | Outside after | Status after |',
+              '| --- | --- | --- | --- | --- | --- | --- | --- | --- |']
 
     def span(w):
         return '—' if not w else f"{w['start_seconds'] / 60:.1f}-{w['end_seconds'] / 60:.1f} min"
@@ -345,7 +398,8 @@ def render(name: str, rows: Mapping[str, Mapping], comparison: Mapping, names: M
         r = rows[key]
         after = r.get('after') or {}
         share = lambda x: '—' if x is None else f'{x:.0%}'
-        lines.append(f"| {key} | {names.get(r['pastor'], r['pastor'])} | {r['outcome']} | {span(r['before']['window'])} | "
+        title = ((titles or {}).get(int(key)) or '').replace('|', '/')[:60]
+        lines.append(f"| {key} | {title} | {names.get(r['pastor'], r['pastor'])} | {r['outcome']} | {span(r['before']['window'])} | "
                      f"{span(after.get('window'))} | {share(r['before']['outside_window_share'])} | "
-                     f"{share(after.get('outside_window_share'))} | {after.get('status') or r.get('error', '')} |")
+                     f"{share(after.get('outside_window_share'))} | {_status_cell(r)} |")
     return '\n'.join(lines) + '\n'

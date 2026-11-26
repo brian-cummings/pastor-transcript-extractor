@@ -167,6 +167,35 @@ class RefreshTests(unittest.TestCase):
             self.assertTrue((self.out / 'signals' / f'v{video}.json').exists())
         self.assertEqual(self.dropped, [])
 
+    def _no_sermon_for(self, *videos):
+        def reclassify(video_id):
+            if video_id in videos:
+                raise RuntimeError(refresh.NO_JEV_SERMON)
+            self._reclassify(video_id)
+        return reclassify
+
+    def test_no_jev_sermon_drops_the_recording_and_keeps_its_files(self):
+        self._run(check_only=True)
+        result = self._run(reclassify=self._no_sermon_for(2))
+        self.assertEqual(result['no_jev_sermon_dropped'], [2])
+        self.assertEqual(result['failed'], 0)
+        self.assertEqual(self.dropped, [2, 3])
+        self.assertFalse((self.out / 'signals' / 'v2.json').exists())
+        self.assertTrue((self.out / 'refresh' / 'pilot-1' / 'archive' / 'v2' / 'signals.json').exists())
+        self.assertEqual(json.loads(Path(self.sermons[1]['extraction_path']).read_text()), self.now[2])
+
+    def test_a_resume_turns_earlier_no_sermon_failures_into_drops_without_asking_again(self):
+        self._run(check_only=True)
+        rows = self.out / 'refresh' / 'pilot-1' / 'rows.json'
+        before = refresh.summary_of(self.now[2])
+        write(rows, {'2': dict(video_id=2, pastor='p7', before=before, outcome='failed',
+                               error=f'RuntimeError: {refresh.NO_JEV_SERMON}')})
+        result = self._run()
+        self.assertEqual(self.reclassified, [1, 3])
+        self.assertEqual(result['no_jev_sermon_dropped'], [2])
+        self.assertIn(2, self.dropped)
+        self.assertFalse((self.out / 'signals' / 'v2.json').exists())
+
     def test_a_resume_skips_finished_sermons(self):
         self._run(check_only=True)
         calls = []
@@ -271,10 +300,13 @@ class CompareTests(unittest.TestCase):
         folder = Path(tempfile.mkdtemp())
         write(folder / 'archive' / 'v3' / 'signals.json', {'old': 3})
         write(folder / 'archive' / 'v3' / 'measured.json', {'F:sermon_minutes': 9})
-        rows = {'3': dict(pastor='p7', outcome='dropped'), '5': dict(pastor='p7', outcome='failed')}
+        write(folder / 'archive' / 'v4' / 'signals.json', {'old': 4})
+        rows = {'3': dict(pastor='p7', outcome='dropped'), '4': dict(pastor='p7', outcome='no_jev_sermon'),
+                '5': dict(pastor='p7', outcome='failed')}
         sermons, scored, measured = refresh.before_inputs(folder, rows, [dict(video_id=1, pastor='p7')], {1: {'new': 1}},
                                                           {1: {}})
-        self.assertEqual([s['video_id'] for s in sermons], [1, 3])
+        self.assertEqual([s['video_id'] for s in sermons], [1, 3, 4])
+        self.assertEqual(scored[4], {'old': 4})
         self.assertEqual(scored[3], {'old': 3})
         self.assertEqual(measured[3], {'F:sermon_minutes': 9})
 

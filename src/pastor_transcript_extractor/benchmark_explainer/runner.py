@@ -383,7 +383,8 @@ def refresh_report(base_dir: Path, *, run: str, concerns_path: Path) -> Path:
     comparison = refresh.compare(concerns, before, after, profiles, read_json(saved_path) if saved_path.exists() else None)
     names = data.pastor_names(database, profiles)
     write_json(folder / 'report.json', comparison | dict(run=run, concerns=concerns['version'], names=names))
-    (folder / 'REPORT.md').write_text(refresh.render(run, rows, comparison, names))
+    titles = {v: d['title'] for v, d in data.video_details(database, [int(k) for k in rows]).items()}
+    (folder / 'REPORT.md').write_text(refresh.render(run, rows, comparison, names, titles))
     return folder / 'REPORT.md'
 
 
