@@ -544,6 +544,6 @@ fine-block request state (changing them would invalidate every saved answer). No
 (895, 1284; merging across music would also merge Wamack's stewardship talks) and a Sabbath School class labelled
 sermon (1502, where abstaining is correct).
 
-Acceptance check, fixed before the replay: `refresh-replay --run pilot-1 --expect-resolved 455 1275 1278
---expect-unresolved 895 1502` (free; every request refused): the three resolve, the two stay low, and the 11 accepted
+Acceptance check, fixed before the replay: `refresh-replay --run pilot-1 --expect-resolved 455 --expect-resolved 1275
+--expect-resolved 1278 --expect-unresolved 895 --expect-unresolved 1502` (free; every request refused): the three resolve, the two stay low, and the 11 accepted
 pilot windows are unchanged within 1 s. 1284 is reported only.
