@@ -36,6 +36,23 @@
   likely not a sermon under the inclusion rule) and 1284. `refresh-risk` (built `6830f2c`, Brian's option): bounds
   0.34 want fit / 1.62 floor (the floor bound comes from Kowlessar W1 -0.78 to +0.03, 3 sermons); 18 profiles, 100
   local-LLM sermons, realistic ~$3.50. Handed to Brian as run `risk-1`.
+- **risk-1 (2026-11-26):** 18 profiles; bound held (largest change Whitman -0.28, under 0.34). Moves outside the top
+  10: Carney and Kowlessar below the W1 floor, Whitman, Spano, Jacobs down. Paige (p105) entered at #8. Fixed a
+  `refresh-report` crash on a rejected recording's empty window (`6d49964`; 1022 Carney baptismal service). Brian
+  dropped 246 (VBS) and 803 (leader-led discussion, not a sermon); kept 3956 (Hall). Knight then rose to #10 (+0.76);
+  #10-#13 are within 0.12 (near-tie). Top 10 is fully refreshed except Jaldin's 4575.
+- **Risk rule critique.** It bounds |change|, but only rises can carry a profile in; refreshing mostly lowers want
+  fit (39 profiles: mean -0.03, largest rise +0.17, largest drop -0.28), and the bound can only widen each round
+  (second pass would flag 27 profiles / 190 sermons). Rises only: 3 profiles / 4 sermons (Korp 46 and Jagitsch 351
+  are unresolved and cannot be settled by refreshing; Shultz 2 sermons). Floor bound rests on one 3-sermon profile.
+- **Locator v14 (`f51ea64`, Brian: "Add the 45 second fix").** Up to 45 s with no caption block does not split a fine
+  stretch (4575: one sermon cut by two 30 s caption dropouts). Coarse pass unchanged. Replay: pilot-1 PASS; 4575
+  resolves 53.5-87.5 min, 0 requests. Real v14 edge changes: 1134 start 38.0 to 30.6, 4009 end 106.9 to 115.1; 840,
+  4009 would need new requests. **Known limitation, not investigated (Brian: leave as-is):** the replay does not
+  reproduce some saved top10-1/risk-1 windows even under v13 (316, 318, 397, 1215, 484 identical under both; 318 saved
+  a window, replay says low; 245 needs a request under v13). Do not use top10-1 or risk-1 as replay baselines for a
+  future locator change until explained; pilot-1 remains valid. Future refreshes use v14 (pool mixes v13/v14 windows).
+- **Next:** re-apply 4575 as run `jaldin-1` (handed to Brian); then a lighter leak-risk check (see chat proposal).
 
 **2026-11-26 (late night): refresh built (spec §18); pilot planned, not run.** Commits `592e7d2` (transport usage
 observer), `06454a7` (staleness guard), `e0fb989` (`refresh`), `15c00c9` (`refresh-report`), `fb59e83` (fatal Jev errors no longer become fallback
