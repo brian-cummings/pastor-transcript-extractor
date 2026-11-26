@@ -66,6 +66,13 @@
   --profile-id 139 --compare "<Downloads>/Henry Johnson — Sermon Summaries & Preaching Profile.md" --ceiling-usd 2.00`
   (about $0.95). Then, only if it passes: the same without `--profile-id/--compare` and `--ceiling-usd 6.00` for the
   top 5 (about $3.64).
+- **Calibration results** (`<base>/evaluation/dossier/calibration-p139/CALIBRATION_RESULT.md`). Selected-text input:
+  PASS 16 of 17 ($0.32); the miss (Matthew 21) came from the selection dropping the entry exposition. Brian asked
+  whether Jev helps the summary at all; the selection saved only about $0.01 per sermon, so the input became the full
+  text with each block's saved labels as its header (`full-text-v2`, `a3aa5a0`): PASS 17 of 17 ($0.51). Profiles are
+  comparable (single-run variation). DeepInfra concurrency mirrors Jev (`996e63a`: `PTE_DEEPINFRA_WORKERS`,
+  `--workers`, default 8, at most 200 per model); progress shows spent vs held (`2029af2`). Next: the top five,
+  about $2 at the calibration's rate.
 - **Sermon rule and recording-format audit.** Brian's rule: one principal speaker preaching; seminars in.
   `pte reclassify --gate-only` (report-only, question `recording-program-format-v1`, two Nouls) passed its frozen
   check set 20/20, 0/5, 0/26 and audited 2,125 accepted recordings ($0.06): 114 out, 570 review. Transcript reading
