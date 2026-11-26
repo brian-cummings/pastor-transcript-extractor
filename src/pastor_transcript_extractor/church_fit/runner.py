@@ -1,11 +1,12 @@
 """`pte analysis church-fit`: write FIT.md and fit.json under `<base>/evaluation/church-fit/<concerns version>/`."""
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from ..benchmark_explainer import data, free as explainer_free, render as explainer_render, runner as explainer
 from ..bound_claims.common import ensure_outside_repository, read_json, watch_url, write_json
-from . import reading
+from . import eligibility, reading
 
 TOP = 10
 
@@ -19,12 +20,15 @@ def run(base_dir: Path, concerns_path: Path) -> Path:
         raise ValueError(f'No scored sermon has {unknown}; a concern would silently read as never found. Score them '
                          'first (Christian nationalism: nationalism-probe, nationalism-add, nationalism-decide --accept)')
     result = reading(concerns, sermons, scored, measured, table)
+    book_path = eligibility.path_for(out.parent, eligibility.church_slug(concerns['version']))
+    left_out = eligibility.ineligible(eligibility.load(book_path), date.today())
     target = ensure_outside_repository(out.parent / 'church-fit' / concerns['version'])
     target.mkdir(parents=True, exist_ok=True)
     names = data.pastor_names(database, sorted(result['pastors']))
     details = data.video_details(database, [s['video_id'] for s in sermons])
-    write_json(target / 'fit.json', result | dict(concerns=concerns, names=names))
-    (target / 'FIT.md').write_text(_markdown(result, concerns, names, details))
+    write_json(target / 'fit.json', result | dict(concerns=concerns, names=names, ineligible=left_out,
+                                                 eligibility_file=str(book_path)))
+    (target / 'FIT.md').write_text(_markdown(result, concerns, names, details, left_out))
     return target / 'FIT.md'
 
 
@@ -33,7 +37,8 @@ def _link(details, item) -> str:
     return watch_url(detail['url'], item['start_seconds']) if detail.get('url') else ''
 
 
-def _markdown(result, concerns, names, details) -> str:
+def _markdown(result, concerns, names, details, left_out=None) -> str:
+    left_out = left_out or {}
     wants = [c for c in concerns['concerns'] if c['kind'] == 'want']
     avoids = [c for c in concerns['concerns'] if c['kind'] == 'avoid']
     pastors = result['pastors']
@@ -44,7 +49,8 @@ def _markdown(result, concerns, names, details) -> str:
              '## Ranking on the want concerns', '',
              '| Rank | Pastor | Sermons | Want fit | ' + ' | '.join(c['id'] for c in wants) + ' | Avoid review |',
              '| --- | --- | --- | --- | ' + ' | '.join('---' for _ in wants) + ' | --- |']
-    shown = result['ranked'][:TOP] + [p for p in result['ranked'] if p.startswith('b') and p not in result['ranked'][:TOP]]
+    eligible = [p for p in result['ranked'] if p not in left_out]
+    shown = eligible[:TOP] + [p for p in eligible if p.startswith('b') and p not in eligible[:TOP]]
     for pastor in shown:
         row = pastors[pastor]
         cells = []
@@ -56,6 +62,15 @@ def _markdown(result, concerns, names, details) -> str:
         lines.append(f"| {row['rank']} | {names[pastor]}{floor_note} | {row['sermons']} | {row['want_fit']:+.2f} | "
                      + ' | '.join(cells) + f" | {', '.join(flagged) or '—'} |")
     lines += ['', 'Cells: concern score (sermons on the want side / sermons).', '']
+    if left_out:
+        lines += [f'Rank is the place in the full ranking; {len(left_out)} pastors not eligible for this church are '
+                  'left out of the list above:', '']
+        for pastor in sorted(left_out, key=lambda p: pastors[p]['rank'] if p in pastors else 10**6):
+            e = left_out[pastor]
+            when = 'permanently' if e['kind'] == eligibility.PERMANENT else f"until {e['until']}"
+            rank = f"#{pastors[pastor]['rank']}" if pastor in pastors else 'not ranked'
+            lines.append(f"- {names.get(pastor, pastor)} ({rank}): {when}. {e['reason']}")
+        lines.append('')
     floors = [c['id'] for c in wants if c.get('floor')]
     if floors:
         below = sorted((p for p in result['ranked'] if pastors[p].get('below_floor')), key=lambda p: -pastors[p]['want_fit'])
@@ -75,7 +90,7 @@ def _markdown(result, concerns, names, details) -> str:
         importance = c['importance'] + (', floor' if c.get('floor') else '')
         lines.append(f"| {c['id']} {c['name']} | {importance} | {measures or c.get('not_yet_measured', '')} |")
     lines += ['', '## Evidence for the top 5', '']
-    for pastor in result['ranked'][:5]:
+    for pastor in eligible[:5]:
         lines += [f"### {pastors[pastor]['rank']}. {names[pastor]} (want fit {pastors[pastor]['want_fit']:+.2f})", '']
         for c in wants:
             for item in pastors[pastor]['wants'][c['id']]['evidence'][:1]:
@@ -97,3 +112,37 @@ def _markdown(result, concerns, names, details) -> str:
                 lines.append(f"  - \"{item['text'][:250]}\" {_link(details, item)}")
         lines.append('')
     return '\n'.join(lines)
+
+
+def _ranked(base_dir: Path, concerns_path: Path):
+    concerns = read_json(concerns_path)
+    out, database, sermons, scored, measured, dimensions, table = explainer._loaded(base_dir)
+    result = reading(concerns, sermons, scored, measured, table)
+    church = eligibility.church_slug(concerns['version'])
+    return concerns, out, database, sermons, result, church, eligibility.path_for(out.parent, church)
+
+
+def eligibility_prompt(base_dir: Path, concerns_path: Path, *, top: int = 15) -> Path:
+    """Free: the research prompt for the current top N (eligible ones; already-ineligible pastors are skipped)."""
+    concerns, out, database, sermons, result, church, book_path = _ranked(base_dir, concerns_path)
+    left_out = eligibility.ineligible(eligibility.load(book_path), date.today())
+    chosen = [p for p in result['ranked'] if p not in left_out][:top]
+    names = data.pastor_names(database, chosen)
+    seen = eligibility.churches(database, sermons)
+    rows = [dict(pastor=p, name=names[p].split(' (profile')[0], rank=result['pastors'][p]['rank'], churches=seen[p])
+            for p in chosen]
+    target = book_path.with_name(f'{church}-research-prompt.md')
+    ensure_outside_repository(target.parent).mkdir(parents=True, exist_ok=True)
+    target.write_text(eligibility.research_prompt(rows, church=concerns['church'], today=date.today()))
+    return target
+
+
+def eligibility_list(base_dir: Path, concerns_path: Path) -> dict:
+    """Every entry with its status today and the pastor's rank."""
+    concerns, out, database, sermons, result, church, book_path = _ranked(base_dir, concerns_path)
+    book = eligibility.load(book_path)
+    names = data.pastor_names(database, list(book['entries']))
+    today = date.today()
+    return dict(file=str(book_path), entries={
+        p: dict(name=names.get(p, p), rank=result['pastors'].get(p, {}).get('rank'),
+                status=eligibility.status(e, today), **e) for p, e in book['entries'].items()})

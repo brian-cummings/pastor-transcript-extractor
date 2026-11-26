@@ -1,5 +1,17 @@
 # Current agent handoff
 
+**2026-11-26 (night): pastor eligibility tracking built.** One JSON per church search,
+`<base>/evaluation/eligibility/peachtree-hills.json` (church = concerns version without `-vN`); no entry = eligible.
+Entries: `permanent` (Brian knows something that removes the pastor) or `until` a date (under 2 years at the current
+church: started + 2 years; a partial date counts from the end of its month/year). `pte analysis eligibility prompt
+--concerns <json> [--top 15]` writes `peachtree-hills-research-prompt.md` (top 15 eligible, with church channels from
+our data) for Brian to give ChatGPT; it asks for a fixed table (key, current church, role, start date, precision,
+confidence, URLs). `eligibility mark --pastor p57 (--permanent | --started YYYY-MM | --until DATE) --reason ...
+[--current-church] [--source]`, `eligibility clear`, `eligibility list --concerns`. `pte analysis church-fit` leaves
+ineligible pastors out of FIT.md's list (full-ranking rank kept, named separately with reason) and records them in
+fit.json; the ranking itself and refresh-risk are unchanged. **Waiting on:** Brian's ChatGPT findings; then mark
+entries (review each row's source first; "unknown" start dates are not marked without Brian's decision).
+
 **2026-11-26 (late night, later): pilot-1 ran and FAILED its review; refresh-report read; top-10 refresh on hold.**
 - **Runs.** Reclassify $0.547 (two invocations). Outcomes: 11 rescored (`stale`), 1420 graduation `dropped`, 4190
   mission report `no_jev_sermon` (dropped), 6 `jev_unresolved` (895, 455, 1275, 1278, 1284, 1502: gate says sermon but
