@@ -148,8 +148,12 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
                 record = caller.call('summary', SUMMARY_POLICY, item['messages'], f"v{item['sermon']['video_id']}")
                 with progress:
                     done[0] += 1
-                    echo(f"{names[pastor]}: sermon {done[0]}/{len(plan['items'])} ({caller.requests} requests; "
-                         f"ledger ${caller.ledger.committed_usd()})")
+                    entries = caller.ledger.summary_entries()
+                    spent = sum((Decimal(e['actual_usd']) for e in entries if e['status'] == 'resolved'), Decimal(0))
+                    open_ = [e for e in entries if e['status'] == 'reserved']
+                    held = sum((Decimal(e['reserved_usd']) for e in open_), Decimal(0))
+                    echo(f"{names[pastor]}: sermon {done[0]}/{len(plan['items'])} done; spent ${spent:.2f}"
+                         + (f"; ${held:.2f} held for {len(open_)} in flight" if open_ else ''))
                 return record
             with ThreadPoolExecutor(max_workers=deepinfra_workers()) as pool:
                 records = list(pool.map(summarize, plan['items']))   # results stay in sermon order
