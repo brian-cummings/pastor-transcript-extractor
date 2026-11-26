@@ -28,6 +28,9 @@ class ReclassificationCommandRequest:
     recording_verifier_cache_root: Path | None
     force: bool
     base_dir: Path | None
+    gate_only: bool = False
+    check_set: bool = False
+    ceiling_usd: str = '1.50'
 
 
 ReclassificationInvoker = Callable[[ReclassificationCommandRequest], object]
@@ -106,6 +109,24 @@ def reclassify(
             "not the database file."
         ),
     ),
+    gate_only: bool = typer.Option(
+        False,
+        "--gate-only",
+        help=(
+            "Report only: ask Jev whether each accepted recording is a multi-person program or a "
+            "teaching session (recording-program-format-v1); changes no classification."
+        ),
+    ),
+    check_set: bool = typer.Option(
+        False,
+        "--check-set",
+        help="With --gate-only: run the frozen 51-recording acceptance set and report PASS/FAIL.",
+    ),
+    ceiling_usd: str = typer.Option(
+        "1.50",
+        "--ceiling-usd",
+        help="With --gate-only: dollar ceiling for this audit, enforced per request.",
+    ),
 ) -> None:
     if _reclassification_invoker is None:
         raise RuntimeError("Reclassification command was not configured.")
@@ -124,5 +145,8 @@ def reclassify(
             recording_verifier_cache_root=recording_verifier_cache_root,
             force=force,
             base_dir=base_dir,
+            gate_only=gate_only,
+            check_set=check_set,
+            ceiling_usd=ceiling_usd,
         )
     )

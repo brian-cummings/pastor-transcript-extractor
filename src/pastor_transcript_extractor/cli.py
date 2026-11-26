@@ -6478,6 +6478,71 @@ fetch_captions_service = acquisition.fetch_captions_service
 transcribe_videos_service = acquisition.transcribe_videos_service
 
 
+def _run_recording_gate_audit(
+    request: _reclassification_commands.ReclassificationCommandRequest,
+) -> None:
+    """`pte reclassify --gate-only`: report-only program-format audit (recording_gate_audit)."""
+    from datetime import datetime, timezone
+    from decimal import Decimal, InvalidOperation
+    from pastor_transcript_extractor import recording_gate_audit as audit
+    from pastor_transcript_extractor.inference_defaults import DEFAULT_TYPESAFE_MODEL
+    from pastor_transcript_extractor.pastor_fit import corpus as fit_corpus
+
+    if not request.gate_only:
+        raise typer.BadParameter("--check-set requires --gate-only")
+    selectors = [request.video_id is not None, request.source_id is not None, request.all_videos,
+                 request.check_set, request.review_required, request.fixture_dir is not None]
+    if sum(selectors) != 1 or request.review_required or request.fixture_dir is not None:
+        raise typer.BadParameter("--gate-only takes exactly one of --video-id, --source-id, --all or --check-set")
+    try:
+        ceiling = Decimal(request.ceiling_usd)
+    except InvalidOperation as error:
+        raise typer.BadParameter(f"--ceiling-usd must be a dollar amount: {request.ceiling_usd!r}") from error
+    database = command_common.get_database(request.base_dir)
+    paths = config.build_paths(request.base_dir, remember=True)
+    if request.check_set:
+        videos = [database.get_video_by_id(video_id) for video_id in audit.CHECK_SET]
+        missing = [v for v, video in zip(audit.CHECK_SET, videos) if video is None]
+        if missing:
+            raise typer.BadParameter(f"check-set videos missing from the database: {missing}")
+    elif request.video_id is not None:
+        video = database.get_video_by_id(request.video_id)
+        if video is None:
+            raise typer.BadParameter(f"Unknown video id: {request.video_id}")
+        videos = [video]
+    elif request.source_id is not None:
+        videos = list(database.list_videos_by_source_id(request.source_id))
+    else:
+        videos = list(database.list_videos())
+    try:
+        profile_of = {s.video_id: s.profile_id for s in fit_corpus.load_population(paths.database)}
+    except ValueError:
+        profile_of = {}
+    recordings, skipped = audit.collect(database, videos, profile_of=profile_of)
+    if request.check_set and len(recordings) != len(audit.CHECK_SET):
+        audited = {r["video_id"] for r in recordings}
+        console.print(f"Check-set recordings no longer accepted as sermons: {sorted(set(audit.CHECK_SET) - audited)}")
+    label = "check-set" if request.check_set else ("all" if request.all_videos else
+                                                  f"source-{request.source_id}" if request.source_id is not None
+                                                  else f"video-{request.video_id}")
+    root = paths.evaluation / "recording-gate-audit-v1"
+    out_dir = root / "runs" / f"{label}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
+    console.print(f"Recording format audit: {len(recordings)} accepted recording(s); skipped {skipped}; "
+                  f"ceiling ${ceiling}; output {out_dir}")
+    try:
+        report = audit.run(recordings, out_dir=out_dir, cache_root=root / "cache", model=DEFAULT_TYPESAFE_MODEL,
+                           ceiling_usd=ceiling, check_set=request.check_set, echo=console.print)
+    except (RuntimeError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    console.print(f"Decisions: {report['counts']}; new requests {report['requests']}; "
+                  f"failures {len(report['failures'])}; spent ${report['spent_usd']}")
+    if "acceptance" in report:
+        a = report["acceptance"]
+        console.print(f"Acceptance: {'PASS' if a['passed'] else 'FAIL'} (out caught {a['out_caught']}; "
+                      f"seminars out {a['seminars_out']}; controls out {a['controls_out']})")
+    console.print(f"Report: {out_dir / 'REPORT.md'}")
+
+
 def _invoke_reclassification_request(
     request: _reclassification_commands.ReclassificationCommandRequest,
 ) -> None:
@@ -6494,6 +6559,9 @@ def _invoke_reclassification_request(
     recording_verifier_cache_root = request.recording_verifier_cache_root
     force = request.force
     base_dir = request.base_dir
+    if request.check_set or request.gate_only:
+        _run_recording_gate_audit(request)
+        return
     selection_request = ReclassificationSelectionRequest(
         video_id=video_id,
         source_id=source_id,
