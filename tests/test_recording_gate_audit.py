@@ -103,3 +103,23 @@ class CollectTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FatalStopTests(unittest.TestCase):
+    def test_an_unknown_model_stops_the_audit_after_one_request(self):
+        from pastor_transcript_extractor import jev_transport
+
+        class TypeSafeBadRequestError(Exception):
+            pass
+
+        jev_transport.reset()
+        self.addCleanup(jev_transport.reset)
+        client = FakeClient({'A': TypeSafeBadRequestError('400 Unknown model: jev-1.13.0'), 'B': (0.1, 0.1)})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = audit.run([_recording(1, 'A'), _recording(2, 'B')], out_dir=root / 'run', cache_root=root / 'cache',
+                               model='jev-test', ceiling_usd=Decimal('1.00'), client_factory=lambda model: client,
+                               echo=lambda *_: None)
+            self.assertEqual(client.calls, 1)
+            self.assertIn('fatal Jev error at video 1', report['stopped_at_ceiling'])
+            self.assertEqual(list((root / 'cache').iterdir()), [])     # nothing cached as an answer

@@ -29,6 +29,7 @@ from ..sermon_leaf_packs import CHRISTIAN_NATIONALISM
 from ..sermon_topics import TopicBlockContext
 from ..thought_units import arms
 from . import score
+from .. import jev_transport
 
 LETTER = 'N'
 PACK = PACKS[LETTER][0]
@@ -189,6 +190,7 @@ def add(out: Path, sermons: list[dict], *, ceiling_usd: Decimal, check_only: boo
             answers = score.cache_for(out, sermon['video_id']).assess_packs(
                 client, {}, blocks, requested_packs=frozenset({PACK}), topic_contexts=contexts)
         except Exception as error:   # recorded, never retried in this invocation
+            jev_transport.reraise_if_fatal(error)
             failures.append(dict(video_id=sermon['video_id'], error=type(error).__name__, detail=str(error)[:200]))
             echo(f"  v{key}: {type(error).__name__}")
         else:

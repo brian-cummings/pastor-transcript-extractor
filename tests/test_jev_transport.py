@@ -162,3 +162,33 @@ class CallerWiringTests(unittest.TestCase):
         TypeSafeSdkPromotionProvider(model='jev-1.13.0', timeout_seconds=45.0).assess({'candidate_group': {}})
         self.assertEqual(self.sent[-1][2], {'model': 'jev-1.13.0', 'timeout': 45.0})
         self.assertEqual(list(self.sent[-1][1]), ['same_principal_speaker'])
+
+
+class FatalStopCallerTests(unittest.TestCase):
+    def setUp(self):
+        jev_transport.reset()
+        self.addCleanup(jev_transport.reset)
+
+    def test_explainer_scoring_stops_instead_of_logging_per_pack(self):
+        from unittest import mock
+        from pastor_transcript_extractor.benchmark_explainer import score
+        failing_cache = SimpleNamespace(assess_packs=mock.Mock(side_effect=jev_transport.JevFatalError('Unknown model')))
+        block = SimpleNamespace(block_id=0)
+        with mock.patch.object(score, 'sermon_blocks', return_value=([], [block], {0: None})), \
+                mock.patch.object(score, 'cache_for', return_value=failing_cache):
+            failures = []
+            with self.assertRaises(jev_transport.JevFatalError):
+                score.score_sermon(Path('.'), {'video_id': 1, 'pastor': 'p1', 'extraction_path': 'x'}, object(),
+                                   failures, echo=lambda *_: None)
+        self.assertEqual(failures, [])
+
+    def test_no_budget_is_reserved_after_a_fatal_stop(self):
+        from unittest import mock
+        from pastor_transcript_extractor.bound_claims.leaf_pass import LedgeredClient
+        ledger = mock.Mock()
+        ledger.entry_count.return_value = 0
+        jev_transport.trip(jev_transport.JevFatalError('Unknown model'))
+        client = LedgeredClient(ledger, lambda model: object(), 'jev-1.13.0', 'v1')
+        with self.assertRaises(jev_transport.JevFatalError):
+            client.assess_blocks({}, [SimpleNamespace(block_id=0)], requested_packs=frozenset({'x'}))
+        ledger.reserve.assert_not_called()

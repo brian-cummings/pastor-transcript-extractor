@@ -25,6 +25,7 @@ from pastor_transcript_extractor.sermon_topics import (
 from .common import coordinate, file_sha256, read_json, write_json
 from .ledger import PilotLedger, list_price_usd
 from .slice import verify_slice
+from .. import jev_transport
 
 VERSION = 'bound-claim-leaf-pass-v1'
 JEV_INPUT_USD_PER_MILLION = '0.042'
@@ -78,6 +79,7 @@ class LedgeredClient:
             if self._adapter is None:
                 self._adapter = self.factory(self.model)
             entry = f'{prefix}/{self.ledger.entry_count(prefix + "/")}'
+            jev_transport.raise_if_tripped()
             self.ledger.reserve(entry, 'leaf', JEV_REQUEST_RESERVATION, packs=packs, blocks=len(blocks), model=self.model)
             self.requests += 1
         try:

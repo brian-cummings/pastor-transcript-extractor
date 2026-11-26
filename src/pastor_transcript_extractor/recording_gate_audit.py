@@ -160,6 +160,9 @@ def run(recordings: Iterable[Mapping[str, Any]], *, out_dir: Path, cache_root: P
                 except Exception as error:   # a failed call is an error, never an answer
                     ledger.resolve(entry, actual_usd=None, error=type(error).__name__)
                     failures.append(dict(video_id=recording['video_id'], error=f'{type(error).__name__}: {error}'))
+                    if jev_transport.is_fatal(error):   # every later request would fail the same way
+                        stopped = f'fatal Jev error at video {recording["video_id"]}: {error}'
+                        break
                     continue
                 tokens = result.input_tokens
                 if type(tokens) is int and 0 <= tokens <= JEV_REQUEST_TOKEN_LIMIT:
@@ -216,7 +219,7 @@ def render(report: Mapping[str, Any]) -> str:
              'Report only: nothing was reclassified.', '',
              f"Recordings {report['recordings']}, new requests {report['requests']}, failures {len(report['failures'])}, "
              f"spent ${report['spent_usd']} known (${report['held_for_unknown_usage_usd']} held for failed or unmetered "
-             "requests)." + (f" STOPPED at the ceiling: {report['stopped_at_ceiling']}"
+             "requests)." + (f" STOPPED: {report['stopped_at_ceiling']}"
                                                  if report['stopped_at_ceiling'] else ''), '',
              f"Decisions: {report['counts']}", '']
     if 'acceptance' in report:

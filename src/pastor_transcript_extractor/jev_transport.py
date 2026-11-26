@@ -79,6 +79,12 @@ def trip(error: BaseException) -> JevFatalError:
         return _tripped
 
 
+def reraise_if_fatal(error: BaseException) -> None:
+    """For handlers that record failures and continue: a fatal error must stop the run instead."""
+    if is_fatal(error):
+        raise trip(error) from error
+
+
 def reset() -> None:
     """Clear a tripped stop (tests, or a long-lived process after the cause is fixed)."""
     global _tripped

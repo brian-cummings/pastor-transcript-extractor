@@ -21,6 +21,7 @@ from ..bound_claims.leaf_pass import (
     CheckOnlyClient, JEV_REQUEST_RESERVATION, LedgeredClient, PACKS, SIGNAL_COUNTS, signals_for, worst_case_requests,
 )
 from ..bound_claims.ledger import PilotLedger
+from .. import jev_transport
 from ..sermon_classifier_typesafe import TypeSafeBlockCache
 from ..thought_units import arms, public_set
 
@@ -126,6 +127,7 @@ def score_sermon(out: Path, sermon: Mapping[str, Any], client, failures: list, e
             answers = cache.assess_packs(client, {}, chosen, requested_packs=frozenset({PACKS[letter][0]}),
                                          topic_contexts=contexts)
         except Exception as error:   # transport or schema failure: recorded, never retried in this run
+            jev_transport.reraise_if_fatal(error)
             failures.append(dict(video_id=sermon['video_id'], pack=letter, error=type(error).__name__, detail=str(error)[:200]))
             echo(f"  v{sermon['video_id']} {letter}: {type(error).__name__}")
             if letter == 'T':

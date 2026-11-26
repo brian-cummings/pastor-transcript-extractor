@@ -536,6 +536,7 @@ def run_typesafe_profile_metadata_attribution(
                     _write_cached_judgment(cache_path, identity, answer)
                     judgments[occurrence.occurrence_id] = answer
             except Exception as exc:  # SDK/service failures must fail closed.
+                jev_transport.reraise_if_fatal(exc)   # never persist a run-wide stop as this profile's attempt
                 model_failed = True
                 error = exc
                 failed += 1

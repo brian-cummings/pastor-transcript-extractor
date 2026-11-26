@@ -61,6 +61,7 @@ from pastor_transcript_extractor.sermon_topics import (
     topic_reliability,
     refresh_topic_analysis_projection,
 )
+from pastor_transcript_extractor import jev_transport
 
 
 SEARCH_ALGORITHM_VERSION = "typesafe_first_v17_salvation_relationship_observations"
@@ -2417,6 +2418,7 @@ class TypeSafeFirstPassSermonClassifier:
                         else None
                     )
             except Exception as error:
+                jev_transport.reraise_if_fatal(error)
                 refined_edges[edge] = {
                     "algorithm_version": BOUNDARY_SELECTION_VERSION,
                     "candidate_count": len(candidates),

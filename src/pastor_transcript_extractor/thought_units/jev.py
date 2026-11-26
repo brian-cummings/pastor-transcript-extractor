@@ -69,6 +69,7 @@ class Asker:
                 **{k: v for k, v in spec.items() if k != 'kind'})
             for group in groups:
                 entry = f"leaf/{self.label}/{digest([self.key(pending[k]) for k in group])[:16]}"
+                jev_transport.raise_if_tripped()
                 self.ledger.reserve(entry, 'leaf', RESERVATION, questions=len(group), model=self.model)
                 self.requests += 1
                 try:

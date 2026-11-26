@@ -975,6 +975,7 @@ class TypeSafeProductionRecordingVerifier:
                 output_tokens=answers.output_tokens,
             )
         except Exception as error:
+            jev_transport.reraise_if_fatal(error)   # an outage must not be saved as an 'unclear' verdict
             return _production_artifact(
                 state_hash=state_hash,
                 model=self.model,
@@ -1120,6 +1121,7 @@ def run_benchmark(cases: list[TypeSafeCase], client: TypeSafeRecordingVerifier, 
             choice_agrees = choice_outcome == verdict
             error = None
         except Exception as exc:
+            jev_transport.reraise_if_fatal(exc)
             answers = None; hit = False; state_key = _hash(case.state.judgment_payload()); verdict, reasons = "abstain", ["inference_failure"]
             choice_agrees = None; error = f"{type(exc).__name__}: {exc}"
         latency_ms = round((time.perf_counter() - started) * 1000, 3)

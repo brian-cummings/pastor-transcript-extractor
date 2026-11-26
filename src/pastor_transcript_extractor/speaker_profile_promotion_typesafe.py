@@ -659,6 +659,7 @@ def evaluate_profile_promotions(
                 discovery_result_sha256=str(report["result_sha256"]),
             )
         except Exception as error:  # Service and validation failures are cached.
+            jev_transport.reraise_if_fatal(error)   # never cache a run-wide stop as this grouping's answer
             live_failures += 1
             payload = _failure_payload(
                 evidence,
