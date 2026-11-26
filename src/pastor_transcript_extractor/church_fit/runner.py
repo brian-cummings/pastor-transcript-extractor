@@ -52,14 +52,28 @@ def _markdown(result, concerns, names, details) -> str:
             w = row['wants'][c['id']]
             cells.append('—' if w['score'] is None else f"{w['score']:+.1f} ({w['breadth']['on_want_side']}/{w['breadth']['sermons']})")
         flagged = [a for a, m in row['avoids'].items() if m['review']]
-        lines.append(f"| {row['rank']} | {names[pastor]} | {row['sermons']} | {row['want_fit']:+.2f} | " + ' | '.join(cells)
-                     + f" | {', '.join(flagged) or '—'} |")
-    lines += ['', 'Cells: concern score (sermons on the want side / sermons).', '',
+        floor_note = f" (below floor: {', '.join(row['below_floor'])})" if row.get('below_floor') else ''
+        lines.append(f"| {row['rank']} | {names[pastor]}{floor_note} | {row['sermons']} | {row['want_fit']:+.2f} | "
+                     + ' | '.join(cells) + f" | {', '.join(flagged) or '—'} |")
+    lines += ['', 'Cells: concern score (sermons on the want side / sermons).', '']
+    floors = [c['id'] for c in wants if c.get('floor')]
+    if floors:
+        below = sorted((p for p in result['ranked'] if pastors[p].get('below_floor')), key=lambda p: -pastors[p]['want_fit'])
+        lines += [f"## Below the floor ({', '.join(floors)} must be at least typical)", '',
+                  f"{len(below)} pastors score below typical on a floor concern. They are ranked after every pastor who "
+                  'meets the floor; the highest by want fit:', '']
+        lines += [f"- {names[p]} ({pastors[p]['sermons']} sermons): want fit {pastors[p]['want_fit']:+.2f}, below on "
+                  f"{', '.join(pastors[p]['below_floor'])}" for p in below[:10]] + ['']
+    if concerns.get('interview_only'):
+        lines += ['## Left for interviews and references (not measured in sermons)', '']
+        lines += [f"- {item}" for item in concerns['interview_only']] + ['']
+    lines += [
               '| Concern | Importance | Measures |', '| --- | --- | --- |']
     for c in concerns['concerns']:
         measures = ', '.join(explainer_render.label(m) for m in c['for']) + (
             '; against: ' + ', '.join(explainer_render.label(m) for m in c['against']) if c.get('against') else '')
-        lines.append(f"| {c['id']} {c['name']} | {c['importance']} | {measures or c.get('not_yet_measured', '')} |")
+        importance = c['importance'] + (', floor' if c.get('floor') else '')
+        lines.append(f"| {c['id']} {c['name']} | {importance} | {measures or c.get('not_yet_measured', '')} |")
     lines += ['', '## Evidence for the top 5', '']
     for pastor in result['ranked'][:5]:
         lines += [f"### {pastors[pastor]['rank']}. {names[pastor]} (want fit {pastors[pastor]['want_fit']:+.2f})", '']

@@ -12,6 +12,10 @@ Rules (fixed 2026-11-24, before any result):
 - Avoid concern: matching blocks, the number of sermons they occur in, and passages. A pastor is listed for review
   when matches occur in at least 2 sermons. Nothing is netted against the want fit.
 - Pastors with fewer than 3 sermons are left out of the ranking.
+- Floor (added 2026-11-26, peachtree-hills-v3): a want concern marked `"floor": true` must score at least 0 (typical)
+  before the want fit can rank a pastor among the matches. Pastors below a floor are not dropped: they are ranked
+  after every pastor who meets all floors, by want fit, and listed with the concerns they fall below, so a strength
+  elsewhere cannot hide a gap on what the church calls essential. Concerns files without floors rank as before.
 """
 from __future__ import annotations
 
@@ -79,6 +83,12 @@ def avoid_matches(concern: Mapping, videos: Sequence[int], scored: Mapping[int, 
     return dict(blocks=len(matches), sermons=len(sermons), review=len(sermons) >= AVOID_REVIEW_SERMONS, passages=matches[:6])
 
 
+def below_floor(concerns: Mapping, row: Mapping) -> list[str]:
+    """Floor concerns this pastor scores below typical on (an unscored floor concern counts as below)."""
+    return [c['id'] for c in concerns['concerns'] if c['kind'] == 'want' and c.get('floor')
+            and (row['wants'][c['id']]['score'] is None or row['wants'][c['id']]['score'] < 0)]
+
+
 def reading(concerns: Mapping, sermons: Sequence[Mapping], scored, measured, table) -> dict:
     by_pastor: dict[str, list[int]] = {}
     for sermon in sermons:
@@ -105,8 +115,10 @@ def reading(concerns: Mapping, sermons: Sequence[Mapping], scored, measured, tab
                 row['avoids'][concern['id']] = avoid_matches(concern, videos, scored)
         total = sum(w for w, _ in weighted)
         row['want_fit'] = sum(w * s for w, s in weighted) / total if total else None
+        row['below_floor'] = below_floor(concerns, row)
         pastors[pastor] = row
-    order = sorted((p for p in pastors if pastors[p]['want_fit'] is not None), key=lambda p: -pastors[p]['want_fit'])
+    order = sorted((p for p in pastors if pastors[p]['want_fit'] is not None),
+                   key=lambda p: (bool(pastors[p]['below_floor']), -pastors[p]['want_fit']))
     for rank, pastor in enumerate(order, 1):
         pastors[pastor]['rank'] = rank
     return dict(version=concerns['version'], rules=__doc__.split('Rules', 1)[1].strip(), ranked=order, pastors=pastors)

@@ -30,6 +30,35 @@ class ChurchFitTests(unittest.TestCase):
         self.assertTrue(result['pastors']['p7']['avoids']['A']['review'])
         self.assertFalse(result['pastors']['p6']['avoids']['A']['review'])
 
+    def test_a_pastor_below_a_floor_concern_ranks_after_everyone_who_meets_it(self):
+        from pastor_transcript_extractor.benchmark_explainer import values
+        def concerns(floor):
+            return {'version': 't', 'importance_weights': {'high': 2, 'medium': 1}, 'concerns': [
+                {'id': 'W1', 'kind': 'want', 'name': 'w1', 'importance': 'high', 'for': ['T:jesus_person_work'],
+                 'against': [], **({'floor': True} if floor else {})},
+                {'id': 'W4', 'kind': 'want', 'name': 'w4', 'importance': 'medium', 'for': ['L:witness'], 'against': []}]}
+        sermons, scored, video = [], {}, 0
+        # p0..p5: typical spread on both; p9: lowest on W1 but far ahead on W4 (Kimbley's shape)
+        shape = {f'p{i}': (0.2 + 0.05 * i, 0.1 + 0.02 * i) for i in range(6)} | {'p9': (0.05, 0.9)}
+        for pastor, (w1, w4) in shape.items():
+            for _ in range(3):
+                video += 1
+                sermons.append({'video_id': video, 'pastor': pastor})
+                scored[video] = {'blocks': [{'start_seconds': i * 60.0, 'text': f'b{i}', 'signals': {
+                    'T:jesus_person_work': 0.9 if i < w1 * 20 else 0.1, 'L:witness': 0.9 if i < w4 * 20 else 0.1}}
+                    for i in range(20)]}
+        table = values.pastor_values(scored, {}, sermons, values.jev_dimensions(scored.values()))
+        without = reading(concerns(False), sermons, scored, {}, table)
+        with_floor = reading(concerns(True), sermons, scored, {}, table)
+        self.assertLess(without['ranked'].index('p9'), len(without['ranked']) - 1)    # compensation lifts him
+        meets = [q for q in with_floor['ranked'] if not with_floor['pastors'][q]['below_floor']]
+        self.assertTrue(meets)
+        self.assertEqual(with_floor['ranked'][:len(meets)], meets)                 # all who meet the floor come first
+        self.assertGreater(with_floor['ranked'].index('p9'), with_floor['ranked'].index(meets[-1]))
+        self.assertEqual(with_floor['pastors']['p9']['below_floor'], ['W1'])
+        self.assertEqual(without['pastors']['p9']['below_floor'], [])                # no floor, no change
+        self.assertEqual(with_floor['pastors']['p9']['want_fit'], without['pastors']['p9']['want_fit'])
+
 
 if __name__ == '__main__':
     unittest.main()
