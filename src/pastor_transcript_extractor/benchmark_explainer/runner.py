@@ -347,9 +347,11 @@ def _production_reclassifier(base_dir: Path) -> Callable[[int], object]:
 
 
 def run_refresh(base_dir: Path, *, run: str, profile_ids: list[int], video_ids: list[int], ceiling_usd: str,
-                check_only: bool = False, reclassify: Callable[[int], object] | None = None, echo=print) -> dict:
+                check_only: bool = False, workers: int = 2, reclassify: Callable[[int], object] | None = None,
+                echo=print) -> dict:
     from decimal import Decimal
     from . import refresh
+    from ..sermon_classifier_typesafe import jev_concurrency
     out, _, database = _paths(base_dir)
     sermons = data.canonical_pool(database, _active_sermons(out))
     state = None
@@ -357,9 +359,11 @@ def run_refresh(base_dir: Path, *, run: str, profile_ids: list[int], video_ids: 
         from ..bound_claims.extract import git_state
         state = git_state
         reclassify = reclassify or _production_reclassifier(base_dir)
-    return refresh.run(out, run, sermons, profile_ids=profile_ids, video_ids=video_ids, ceiling_usd=Decimal(ceiling_usd),
-                       check_only=check_only, reclassify=reclassify, measure=_measure,
-                       drop=lambda ids: sermon_decide(base_dir, ids, 'drop'), state=state, echo=echo)
+    with jev_concurrency(workers):
+        return refresh.run(out, run, sermons, profile_ids=profile_ids, video_ids=video_ids,
+                           ceiling_usd=Decimal(ceiling_usd), check_only=check_only, reclassify=reclassify,
+                           measure=_measure, drop=lambda ids: sermon_decide(base_dir, ids, 'drop'), state=state,
+                           echo=echo)
 
 
 def refresh_report(base_dir: Path, *, run: str, concerns_path: Path) -> Path:

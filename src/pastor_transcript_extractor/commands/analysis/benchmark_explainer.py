@@ -94,11 +94,12 @@ def refresh(base_dir: Path = BASE,
             profile_ids: list[int] = typer.Option([], '--profile-id', help='Canonical profile whose local-LLM sermons to reclassify; repeatable.'),
             video_ids: list[int] = typer.Option([], '--video-id', help='One explainer sermon to reclassify if it is local-LLM; repeatable.'),
             ceiling_usd: str = typer.Option(..., '--ceiling-usd', help='Dollar ceiling for the reclassification, enforced per Jev request (its own ledger).'),
-            check_only: bool = typer.Option(False, '--check-only', help='Write the plan (sermons, estimate, suggested ceiling); sends nothing.')):
+            check_only: bool = typer.Option(False, '--check-only', help='Write the plan (sermons, estimate, suggested ceiling); sends nothing.'),
+            workers: int = typer.Option(2, '--workers', help='Jev requests in flight at once (1 to 8); 2 is the useful maximum for your org limit.')):
     """Jev, paid: reclassify chosen local-LLM sermons, archive what they replace, drop rejected recordings and clear stale scores for score-added (spec section 18)."""
     from ...benchmark_explainer import runner
     _call(runner.run_refresh, base_dir, run=run, profile_ids=profile_ids, video_ids=video_ids, ceiling_usd=ceiling_usd,
-          check_only=check_only, echo=typer.echo)
+          check_only=check_only, workers=workers, echo=typer.echo)
 
 
 @app.command('refresh-report')
