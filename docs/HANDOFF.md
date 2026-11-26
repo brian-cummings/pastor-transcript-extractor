@@ -25,6 +25,11 @@
 - **Next (proposed, not approved).** Score stretches by sermon minutes (Σ block probability × seconds); same
   thresholds. Free acceptance replay: 455/1275/1278 resolve to their selected stretch; 895, 1502 stay unresolved; the
   11 accepted pilot windows unchanged. Top-10 refresh stays on hold until then.
+- **Done (2026-11-26):** locator v13 built (`ddf4c71`); `refresh-replay` PASS (455/1275/1278 resolve, 895/1502 stay
+  low, 11 windows unchanged, 0 requests; 1284 now resolves to a 7-minute fragment, not re-applied). `pilot-1b`
+  re-applied the three ($0.0001 reclassify, $0.0046 rescore): outside-window share 0% for all three; Wamack want fit
+  +1.15 to +1.07 (rank 3 to 5, not a move), drops in W4/W5/W6/W3, W1/W2 slightly up. Proposed next: a free
+  short-window (<15 min) review list in the refresh report, then the top-10 refresh (~$4.60), the decision test.
 
 **2026-11-26 (late night): refresh built (spec §18); pilot planned, not run.** Commits `592e7d2` (transport usage
 observer), `06454a7` (staleness guard), `e0fb989` (`refresh`), `15c00c9` (`refresh-report`), `fb59e83` (fatal Jev errors no longer become fallback
