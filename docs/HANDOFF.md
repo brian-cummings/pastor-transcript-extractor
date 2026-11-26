@@ -21,8 +21,13 @@
   pastors sit mid-pack (Ezell 45, Marawanyika 54, Bradshaw 63; Gibson 55, Asscherick 93): the benchmarks are not a
   proxy for Peachtree's needs. Thin samples lead (Jaldin #1 and Battle #2 have 4 sermons). A2 covers only the 121
   original sermons; the ~500 added sermons are not scored for it (small paid `nationalism-add`, about $1).
-- **Next: church-fit validation check** (Brian approved; assistant runs the first pass with recorded reasons). Top 5
-  pastors with at least 5 sermons; pass at least 4 of 5 judged to match Peachtree's questionnaire from the evidence.
+- **Church-fit validation check: PASS, narrowly (4 of 5)** (`<base>/evaluation/church-fit-validation-v1/RESULT.md`;
+  plan frozen first; assistant-judged at Brian's request). Matches: Jonathan Michael and Mark Waters (strong), Joseph
+  Wamack and Lee Whitman (moderate). Not: Tony Kimbley, below typical on Christ-centered preaching (the first high
+  want) and lifted by evangelism. Findings: want fit averages concerns, so a pastor below typical on a high want can
+  rank top 10 (the same compensation defect as explainer E2); "Full Service" recordings let announcements into the
+  sermon window (Wamack); none of the five has A2 coverage. Proposed next: a floor rule (each high-importance want at
+  least typical) shared by church fit and explainer E2, checked by re-judging; not approved yet.
 - **Sermon rule and recording-format audit.** Brian's rule: one principal speaker preaching; seminars in.
   `pte reclassify --gate-only` (report-only, question `recording-program-format-v1`, two Nouls) passed its frozen
   check set 20/20, 0/5, 0/26 and audited 2,125 accepted recordings ($0.06): 114 out, 570 review. Transcript reading
