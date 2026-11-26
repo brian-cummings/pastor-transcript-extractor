@@ -94,14 +94,17 @@ class RunTests(unittest.TestCase):
             self.assertIn('# Sermon Summaries', text)
             self.assertIn('one sermon only', text)                           # single-sermon theme marked
             self.assertNotIn('## Bad', text)                                 # theme citing no real sermon left out
-            self.assertIn('Ideology label', text)                            # "Conservative" flagged, not edited
-            self.assertIn('2 that did not match were left out', text)        # one invented quote per sermon dropped
+            notes = (Path(result['written'][0]).parent / 'INTERNAL_NOTES.md').read_text()
+            self.assertIn('Ideology label', notes)                           # "Conservative" flagged, not edited
+            self.assertIn('did not match the transcript: 2', notes)          # one invented quote per sermon dropped
+            self.assertNotIn('Ideology label', text)                         # pipeline checks stay out of the dossier
             self.assertIn('Rank 1 of 1', text)
             self.assertIn('Not measurable in sermons: Administration', text)
             self.assertIn('# Across His Sermons', text)
             self.assertIn('| Secret rapture? | He rejects it. | 2 (one sermon) |', text)
             self.assertNotIn('| Ghost?', text)                                # a position citing no sermon is left out
-            self.assertIn('Christ-centered: Matches the sermons.', text)
+            self.assertIn('Christ-centered: Matches the sermons.', notes)
+            self.assertNotIn('Matches the sermons', text)                    # measure notes are internal only
 
 
 if __name__ == '__main__':

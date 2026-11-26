@@ -196,6 +196,7 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
             folder.mkdir(parents=True, exist_ok=True)
             write_json(folder / 'dossier.json', dossier)
             (folder / 'DOSSIER.md').write_text(markdown(dossier, concerns), encoding='utf-8')
+            (folder / 'INTERNAL_NOTES.md').write_text(internal_notes(dossier), encoding='utf-8')
             written.append(folder / 'DOSSIER.md')
             if reference is not None:
                 (target / 'COMPARISON.md').write_text(comparison(dossier, reference), encoding='utf-8')
@@ -263,9 +264,6 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
                      f"{w['breadth']['on_want_side']}/{w['breadth']['sermons']} |")
     for a, m in fit['avoids'].items():
         lines.append(f"\nAvoid {a}: {m['blocks']} matching blocks in {m['sermons']} sermons" + (' (listed for review).' if m['review'] else '.'))
-    if p.get('measure_notes'):
-        lines += ['', '**Where the measures and the sermons differ (written, not computed):**', '']
-        lines += [f"- {m['measure']}: {m['note']}" for m in p['measure_notes']]
     lines += ['', '# To Check in Interviews', '']
     lines += [f'- {x}' for x in p.get('interview_checks', [])]
     lines += [f'- Not measurable in sermons: {x}' for x in d['interview_only']] + ['']
@@ -276,12 +274,26 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
     lines += ['# Method and Limits', '',
               f"- {len(d['summaries'])} sermons summarized from their full text ({total:,} words) in saved blocks, each headed by "
               'the topics, salvation themes, appeals, sources and style the analysis found in it.',
-              f"- Quotes are checked word for word against the transcript; {d['dropped_quotes']} that did not match were left out.",
+              '- Every quotation is checked word for word against the transcript.',
               '- Fit numbers, distinctive traits and preaching measures are computed from the full corpus, not written by the model.',
-              '- The Christian nationalism concern (A2) is measured only for sermons added before 2026-11-25.',
-              f"- Dossier {VERSION}; concerns {d['concerns']}."]
-    lines += [f'- Check: {w}' for w in p.get('warnings', [])]
-    lines += [f"- Failed request: {f['label']} ({f['error'][:120]})" for f in d['failures']]
+              '- The Christian nationalism concern (A2) is measured only for sermons added before 2026-11-25.']
+    return '\n'.join(lines) + '\n'
+
+
+def internal_notes(d: Mapping) -> str:
+    """For us, not the reviewer: where the measures and the sermons differ, check warnings, failures and costs."""
+    p = d['profile'] or {}
+    lines = [f"# Internal notes: {d['name']} (not part of the dossier)", '',
+             f"Dossier {VERSION}; concerns {d['concerns']}; model {d['model']}.", '']
+    if p.get('measure_notes'):
+        lines += ['## Where the measures and the sermons differ (written by the model)', '']
+        lines += [f"- {m['measure']}: {m['note']}" for m in p['measure_notes']] + ['']
+    lines += ['## Checks', '', f"- Quotes dropped because they did not match the transcript: {d['dropped_quotes']}."]
+    lines += [f'- {w}' for w in p.get('warnings', [])]
+    lines += [f"- Failed request: {f['label']} ({f['error'][:200]})" for f in d['failures']]
+    spent = [s.get('usd') for s in d['summaries'] if s.get('usd')] + ([p['usd']] if p.get('usd') else [])
+    lines += ['', f"Cost of the requests behind this dossier: ${sum(Decimal(x) for x in spent):.2f} "
+              '(cached answers count at their original cost).']
     return '\n'.join(lines) + '\n'
 
 
