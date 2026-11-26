@@ -114,7 +114,12 @@ class JevTransport:
         """Exactly the SDK call: the caller's state, questions and keyword options (model, timeout) pass through."""
         raise_if_tripped()
         observer = _observer
-        ticket = observer.reserve(model=options.get('model', self.model), questions=len(questions)) if observer else None
+        ticket = None
+        if observer:
+            try:
+                ticket = observer.reserve(model=options.get('model', self.model), questions=len(questions))
+            except Exception as error:   # a refused request (ceiling reached) stops the run; never saved as an answer
+                raise trip(error) from error
         try:
             result = self._client.system_one(state, questions, **options)
         except Exception as error:
@@ -131,7 +136,8 @@ class JevTransport:
 @contextmanager
 def observed(observer: Any) -> Iterator[Any]:
     """Route every Jev request in this process through `observer` (`reserve(model=, questions=)` returns a ticket and
-    may raise to refuse the request; `resolve(ticket, result=, error=)` records it) until the block ends. One at a
+    may raise to refuse the request, which trips the fatal stop so no caller saves it as an answer;
+    `resolve(ticket, result=, error=)` records it) until the block ends. One at a
     time: nesting raises, so two ledgers can never both count, or both miss, the same request."""
     global _observer
     with _lock:

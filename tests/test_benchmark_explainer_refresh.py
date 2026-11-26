@@ -3,11 +3,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pastor_transcript_extractor.benchmark_explainer import score
+from decimal import Decimal
+from types import SimpleNamespace
+
+from pastor_transcript_extractor import jev_transport
+from pastor_transcript_extractor.benchmark_explainer import refresh, score
 from pastor_transcript_extractor.thought_units import public_set
 
 
-def proposed(labels, *, model='gemma3:4b', window=(0.0, 400.0), status='accepted'):
+def proposed(labels, *, model='gemma3:4b', window=(0.0, 400.0), status='accepted_sermon'):
     """A saved extraction: one final pass of 100-second blocks with the given labels."""
     blocks = [dict(block_id=i, text=f'block {i} text', start_seconds=100.0 * i, end_seconds=100.0 * (i + 1),
                    segment_indexes=[i]) for i in range(len(labels))]
@@ -52,6 +56,110 @@ class StalenessTests(unittest.TestCase):
     def test_unscored_sermons_are_not_stale(self):
         path = write(self.root / 'v2' / 'proposed.json', proposed(['sermon']))
         self.assertEqual(score.stale_video_ids(self.out, [dict(video_id=2, pastor='p7', extraction_path=str(path))]), [])
+
+
+class RefreshTests(unittest.TestCase):
+    """Three legacy sermons of profile 7 (one whose window narrows, one unchanged, one the gate now rejects) and one
+    Jev-era sermon that must be skipped."""
+
+    def setUp(self):
+        jev_transport.reset()
+        self.addCleanup(jev_transport.reset)
+        self.root = Path(tempfile.mkdtemp())
+        self.out = self.root / 'out'
+        self.sermons = []
+        self.now = {1: proposed(['other', 'sermon', 'sermon', 'sermon']), 2: proposed(['sermon', 'sermon']),
+                    3: proposed(['sermon', 'sermon']), 4: proposed(['sermon'], model='jev-1.13.0')}
+        self.after = {1: proposed(['other', 'other', 'sermon', 'sermon'], model='jev-1.13.0', window=(200.0, 400.0)),
+                      2: proposed(['sermon', 'sermon'], model='jev-1.13.0'),
+                      3: proposed(['other', 'other'], model='jev-1.13.0', window=None, status='rejected_no_sermon')}
+        for video, payload in self.now.items():
+            path = write(self.root / f'v{video}' / 'extracted' / 'proposed.json', payload)
+            write(path.parent / 'llm-classification-v1.json', {'old': video})
+            write(self.out / 'signals' / f'v{video}.json', signals_for(payload, video))
+            self.sermons.append(dict(video_id=video, pastor='p7', extraction_path=str(path)))
+        write(self.out / 'measured.json', {str(v): {'F:sermon_minutes': 10} for v in self.now})
+        self.dropped, self.reclassified = [], []
+
+    def _reclassify(self, video_id):
+        self.reclassified.append(video_id)
+        write(Path(self.sermons[video_id - 1]['extraction_path']), self.after[video_id])
+
+    def _run(self, **kwargs):
+        options = dict(profile_ids=[7], video_ids=[], ceiling_usd=Decimal('1.00'), check_only=False,
+                       reclassify=self._reclassify, measure=lambda s: {'F:sermon_minutes': 5},
+                       drop=self.dropped.extend, echo=lambda *_: None)
+        return refresh.run(self.out, 'pilot-1', self.sermons, **(options | kwargs))
+
+    def test_check_only_plans_the_legacy_sermons_and_sends_nothing(self):
+        plan = self._run(check_only=True)
+        self.assertEqual(plan['video_ids'], [1, 2, 3])
+        self.assertEqual(plan['already_jev_skipped'], [4])
+        self.assertEqual(self.reclassified, [])
+        self.assertTrue((self.out / 'refresh' / 'pilot-1' / 'plan.json').exists())
+
+    def test_the_paid_run_needs_its_plan(self):
+        with self.assertRaises(ValueError):
+            self._run()
+
+    def test_run_archives_then_clears_stale_scores_and_drops_rejected_recordings(self):
+        self._run(check_only=True)
+        result = self._run()
+        self.assertEqual(self.reclassified, [1, 2, 3])
+        self.assertEqual(result['to_rescore'], [1])
+        self.assertEqual(result['unchanged'], [2])
+        self.assertEqual(result['dropped'], [3])
+        self.assertEqual(self.dropped, [3])
+        signals = self.out / 'signals'
+        self.assertFalse((signals / 'v1.json').exists())
+        self.assertTrue((signals / 'v2.json').exists())
+        self.assertFalse((signals / 'v3.json').exists())
+        archived = self.out / 'refresh' / 'pilot-1' / 'archive' / 'v1'
+        self.assertEqual(json.loads((archived / 'proposed.json').read_text()), self.now[1])
+        self.assertEqual(json.loads((archived / 'llm-classification-v1.json').read_text()), {'old': 1})
+        self.assertEqual(json.loads((archived / 'signals.json').read_text()), signals_for(self.now[1], 1))
+        self.assertEqual(json.loads((archived / 'measured.json').read_text()), {'F:sermon_minutes': 10})
+        measured = json.loads((self.out / 'measured.json').read_text())
+        self.assertEqual(measured['1'], {'F:sermon_minutes': 5})
+        self.assertEqual(measured['3'], {'F:sermon_minutes': 10})   # dropped: left as it was
+        with self.assertRaises(ValueError):   # complete runs once
+            self._run()
+
+    def test_the_ceiling_stops_the_run_before_the_request_and_changes_nothing(self):
+        transport = jev_transport.JevTransport(model='jev-1.13.0', timeout=5, client=SimpleNamespace(
+            system_one=lambda *a, **k: SimpleNamespace(usage=SimpleNamespace(input_tokens=60000))))
+
+        def reclassify(video_id):
+            for _ in range(3):   # the third request would pass a $0.006 ceiling (each reserves about $0.0028)
+                transport.system_one({}, {'q': 1})
+            self._reclassify(video_id)
+
+        self._run(check_only=True, ceiling_usd=Decimal('0.006'))
+        with self.assertRaises(jev_transport.JevFatalError):
+            self._run(ceiling_usd=Decimal('0.006'), reclassify=reclassify)
+        self.assertEqual(self.reclassified, [])
+        self.assertTrue((self.out / 'signals' / 'v1.json').exists())
+        self.assertEqual(json.loads(Path(self.sermons[0]['extraction_path']).read_text()), self.now[1])
+        ledger = json.loads((self.out / 'refresh' / 'pilot-1' / 'ledger.json').read_text())
+        self.assertEqual(len(ledger['entries']), 2)
+
+    def test_a_resume_skips_finished_sermons(self):
+        self._run(check_only=True)
+        calls = []
+
+        def flaky(video_id):
+            calls.append(video_id)
+            if video_id == 2 and calls.count(2) == 1:
+                raise RuntimeError('timeout')
+            self._reclassify(video_id)
+
+        first = self._run(reclassify=flaky)
+        self.assertEqual(first['failed'], 1)
+        rows = self.out / 'refresh' / 'pilot-1' / 'rows.json'
+        data = json.loads(rows.read_text()); del data['2']; rows.write_text(json.dumps(data))   # retry the failed one
+        second = self._run(reclassify=flaky)
+        self.assertEqual(calls, [1, 2, 3, 2])
+        self.assertEqual(second['failed'], 0)
 
 
 if __name__ == '__main__':

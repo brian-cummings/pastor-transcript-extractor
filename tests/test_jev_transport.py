@@ -236,7 +236,9 @@ class ObserverTests(unittest.TestCase):
         client = UsageClient()
         transport = jev_transport.JevTransport(model='jev-1.13.0', timeout=5, client=client)
         with jev_transport.observed(Observer(refuse=True)):
-            with self.assertRaises(RuntimeError):
+            with self.assertRaises(jev_transport.JevFatalError):
+                transport.system_one({}, {'q': 1})
+            with self.assertRaises(jev_transport.JevFatalError):   # later requests stop too
                 transport.system_one({}, {'q': 1})
         self.assertEqual(client.calls, [])
 

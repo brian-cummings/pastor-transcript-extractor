@@ -21,7 +21,7 @@ from .common import read_json, write_json
 VERSION = 'bound-claim-pilot-ledger-v1'
 CEILING_USD = Decimal('10.00')
 CEILING_ATTEMPTS = 1200
-STEPS = ('leaf', 'extract_pro', 'extract_flash', 'verify', 'recording_gate_audit', 'dossier')
+STEPS = ('leaf', 'extract_pro', 'extract_flash', 'verify', 'recording_gate_audit', 'dossier', 'reclassify')
 CENT = Decimal('0.000000001')
 
 

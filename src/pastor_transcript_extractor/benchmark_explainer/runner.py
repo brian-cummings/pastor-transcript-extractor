@@ -328,6 +328,37 @@ def run_score_added(base_dir: Path, *, ceiling_usd: str, check_only: bool = Fals
                            echo=echo)
 
 
+# ---- refresh: reclassify legacy sermons (section 18) ----------------------------------------------------------------
+
+def _production_reclassifier(base_dir: Path) -> Callable[[int], object]:
+    """The same reclassification `pte reclassify --video-id` runs (Jev-first classifier, TypeSafe recording verifier)."""
+    from .. import application, config, extraction, local_llm
+    from ..commands.common import get_database
+    database, paths = get_database(base_dir), config.build_paths(base_dir, remember=True)
+    llm_config = config.build_llm_config()
+    client = local_llm.OllamaClient(llm_config)
+    verifier = application.build_recording_verifier_runner(backend='typesafe', model=None, llm_config=llm_config)
+    return lambda video_id: extraction.reclassify_video(database, paths, video_id, llm_client=client,
+                                                        prompt_version=llm_config.prompt_version,
+                                                        context_size=llm_config.context_size, recording_verifier=verifier)
+
+
+def run_refresh(base_dir: Path, *, run: str, profile_ids: list[int], video_ids: list[int], ceiling_usd: str,
+                check_only: bool = False, reclassify: Callable[[int], object] | None = None, echo=print) -> dict:
+    from decimal import Decimal
+    from . import refresh
+    out, _, database = _paths(base_dir)
+    sermons = data.canonical_pool(database, _active_sermons(out))
+    state = None
+    if not check_only:
+        from ..bound_claims.extract import git_state
+        state = git_state
+        reclassify = reclassify or _production_reclassifier(base_dir)
+    return refresh.run(out, run, sermons, profile_ids=profile_ids, video_ids=video_ids, ceiling_usd=Decimal(ceiling_usd),
+                       check_only=check_only, reclassify=reclassify, measure=_measure,
+                       drop=lambda ids: sermon_decide(base_dir, ids, 'drop'), state=state, echo=echo)
+
+
 # ---- Christian nationalism indicators (section 16) ----------------------------------------------------------------
 
 def run_nationalism_probe(base_dir: Path, *, ceiling_usd: str) -> dict:

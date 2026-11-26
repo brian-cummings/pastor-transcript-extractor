@@ -1,4 +1,4 @@
-"""Benchmark explainer CLI (docs/BENCHMARK_EXPLAINER.md). Only `score`, `score-added`, `nationalism-probe` and `nationalism-add` call a provider (Jev)."""
+"""Benchmark explainer CLI (docs/BENCHMARK_EXPLAINER.md). Only `score`, `score-added`, `refresh`, `nationalism-probe` and `nationalism-add` call a provider (Jev)."""
 from pathlib import Path
 import json
 
@@ -86,6 +86,19 @@ def score_added(base_dir: Path = BASE,
     """Jev, paid: score kept sermons that have no signals yet, in a separately capped round (one resume allowed)."""
     from ...benchmark_explainer import runner
     _call(runner.run_score_added, base_dir, ceiling_usd=ceiling_usd, check_only=check_only, workers=workers, echo=typer.echo)
+
+
+@app.command('refresh')
+def refresh(base_dir: Path = BASE,
+            run: str = typer.Option(..., '--run', help='Name of this frozen run (a folder under refresh/), for example pilot-1.'),
+            profile_ids: list[int] = typer.Option([], '--profile-id', help='Canonical profile whose local-LLM sermons to reclassify; repeatable.'),
+            video_ids: list[int] = typer.Option([], '--video-id', help='One explainer sermon to reclassify if it is local-LLM; repeatable.'),
+            ceiling_usd: str = typer.Option(..., '--ceiling-usd', help='Dollar ceiling for the reclassification, enforced per Jev request (its own ledger).'),
+            check_only: bool = typer.Option(False, '--check-only', help='Write the plan (sermons, estimate, suggested ceiling); sends nothing.')):
+    """Jev, paid: reclassify chosen local-LLM sermons, archive what they replace, drop rejected recordings and clear stale scores for score-added (spec section 18)."""
+    from ...benchmark_explainer import runner
+    _call(runner.run_refresh, base_dir, run=run, profile_ids=profile_ids, video_ids=video_ids, ceiling_usd=ceiling_usd,
+          check_only=check_only, echo=typer.echo)
 
 
 @app.command('nationalism-probe')
