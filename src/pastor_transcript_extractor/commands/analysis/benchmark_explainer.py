@@ -119,6 +119,17 @@ def refresh_report(base_dir: Path = BASE,
     _call(runner.refresh_report, base_dir, run=run, concerns_path=concerns)
 
 
+@app.command('refresh-replay')
+def refresh_replay(base_dir: Path = BASE,
+                   run: str = typer.Option(..., '--run', help='The refresh run whose recordings to replay.'),
+                   expect_resolved: list[int] = typer.Option([], '--expect-resolved', help='Video id that must now get a medium or high window; repeatable.'),
+                   expect_unresolved: list[int] = typer.Option([], '--expect-unresolved', help='Video id that must stay low (no window); repeatable.')):
+    """Free: replay the current Jev-first locator on a run's recordings from saved answers (every request refused); writes REPLAY.md with PASS/FAIL."""
+    from ...benchmark_explainer import runner
+    _call(runner.refresh_replay, base_dir, run=run, expect_resolved=expect_resolved, expect_unresolved=expect_unresolved,
+          echo=typer.echo)
+
+
 @app.command('nationalism-probe')
 def nationalism_probe(base_dir: Path = BASE,
                       ceiling_usd: str = typer.Option('0.05', '--ceiling-usd', help='Dollar ceiling for the sample-passage check (its own ledger).')):

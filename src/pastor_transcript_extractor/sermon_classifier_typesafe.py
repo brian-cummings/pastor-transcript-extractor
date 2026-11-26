@@ -69,7 +69,7 @@ QUESTION_SET_VERSION = "sermon-classifier-typesafe-questions-v4-local-role-conte
 RECORDING_GATE_VERSION = "typesafe-recording-gate-v1"
 BLOCK_BUILDER_VERSION = "typesafe-normalized-component-bounded-boundaries-v6"
 COARSE_DISCOVERY_VERSION = "typesafe-batched-recording-aware-role-map-v2"
-FINE_COMPONENT_VERSION = "typesafe-local-boundary-map-v12-sparse-closing-prayer"
+FINE_COMPONENT_VERSION = "typesafe-local-boundary-map-v13-sermon-minutes"
 BOUNDARY_SELECTION_VERSION = (
     "typesafe-segment-boundary-selection-v6-component-bounded"
 )
@@ -1649,6 +1649,22 @@ def _component_score(
     return mean_probability * math.log2(max(duration, 1.0) + 1.0)
 
 
+def _sermon_minutes(
+    component: list[TranscriptBlock],
+    answers: Mapping[int, TypeSafeBlockAnswer],
+) -> float:
+    """Sermon-weighted minutes: each block's sermon probability times its length (v13, pilot-1 2026-11-26).
+
+    Ranks fine components and sets the competing-component ratio. The log-duration `_component_score` let a
+    5-minute stewardship talk score about 0.8 of a 16-minute sermon, so correct windows were rejected as ambiguous.
+    `_component_score` still describes coarse components to Jev (it is part of saved fine-block request state)."""
+    return sum(
+        answers[block.block_id].sermon_probability
+        * max(block.end_seconds - block.start_seconds, 0.0)
+        for block in component
+    ) / 60.0
+
+
 def _boundary_recording_context(
     recording_context: Mapping[str, Any],
 ) -> dict[str, Any]:
@@ -2281,7 +2297,7 @@ class TypeSafeFirstPassSermonClassifier:
             )
         ranked_components = sorted(
             fine_components,
-            key=lambda component: _component_score(component, fine_answers),
+            key=lambda component: _sermon_minutes(component, fine_answers),
             reverse=True,
         )
         selected = ranked_components[0]
@@ -2290,9 +2306,9 @@ class TypeSafeFirstPassSermonClassifier:
             for component in ranked_components[1:]
             for block in component
         }
-        selected_component_score = _component_score(selected, fine_answers)
+        selected_component_score = _sermon_minutes(selected, fine_answers)
         competing_component_ratio = (
-            _component_score(ranked_components[1], fine_answers)
+            _sermon_minutes(ranked_components[1], fine_answers)
             / max(selected_component_score, 1e-9)
             if len(ranked_components) > 1
             else 0.0

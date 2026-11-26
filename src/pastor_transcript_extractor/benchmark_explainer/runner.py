@@ -613,3 +613,71 @@ def report(base_dir: Path) -> Path:
                  + f' Reasons per mark: `{provenance_path.name}`.\n')
     (out / 'REPORT.md').write_text(text)
     return out / 'REPORT.md'
+
+
+def _replay_locator(database, video_id: int) -> dict:
+    """The production Jev-first locator on one recording's saved answers, with a client that refuses every request."""
+    import json
+    from .. import extraction
+    from ..models import TranscriptSourceKind
+    from ..recording_verifier_typesafe import TypeSafeProductionRecordingVerifier
+    refused: list[str] = []
+
+    class Refusing:
+        def __getattr__(self, name):
+            def refuse(*args, **kwargs):
+                refused.append(name)
+                raise RuntimeError(f'replay refused a provider request ({name})')
+            return refuse
+
+        def assess_blocks(self, *args, **kwargs):
+            refused.append('assess_blocks')
+            raise RuntimeError('replay refused a provider request (assess_blocks)')
+
+    video = database.get_video_by_id(video_id)
+    path = Path(database.get_latest_extraction_result_for_video(video_id).proposed_json_path)
+    payload = json.loads(path.read_text(encoding='utf-8'))
+    drafts = extraction._drafts_from_proposed_json(payload)
+    try:
+        source = TranscriptSourceKind(str(payload.get('transcript_source')))
+    except ValueError:
+        source = None
+    verifier = TypeSafeProductionRecordingVerifier(client=Refusing())
+    try:
+        result = verifier.classify_sermon(
+            drafts, extraction.detect_sermon_window(drafts, transcript_source=source), title=video.title,
+            cache_dir=path.parent / 'inference-cache',
+            recording_metadata=extraction._recording_metadata_state(database, video),
+            normalize_rolling_captions=extraction.should_normalize_rolling_captions(payload))
+    except Exception as error:   # a refused block request surfaces here
+        return dict(error=f'{type(error).__name__}: {error}', refused=len(refused))
+    search = result.search if isinstance(result.search, dict) else {}
+    candidate = (search.get('candidates') or [{}])[0]
+    return dict(tier=result.confidence_tier, start_seconds=candidate.get('start_seconds'),
+                end_seconds=candidate.get('end_seconds'),
+                competing_component_ratio=(search.get('discovery') or {}).get('competing_component_ratio'),
+                refused=len(refused))
+
+
+def refresh_replay(base_dir: Path, *, run: str, expect_resolved: list[int], expect_unresolved: list[int],
+                   echo=print) -> Path:
+    """Free: replay the current Jev-first locator on a refresh run's recordings from saved answers (no requests)."""
+    from . import refresh
+    from ..commands.common import get_database
+    from ..sermon_classifier_typesafe import FINE_COMPONENT_VERSION
+    out, _, _ = _paths(base_dir)
+    folder = out / refresh.REFRESH_DIR / run
+    rows = _need(folder / 'rows.json', f'refresh --run {run}')
+    database = get_database(base_dir)
+    replayed = {}
+    for key, row in sorted(rows.items(), key=lambda kv: int(kv[0])):
+        if row['outcome'] in refresh.DROPPED_OUTCOMES or row['outcome'] == 'failed':
+            continue
+        replayed[int(key)] = _replay_locator(database, int(key))
+        echo(f"v{key}: {replayed[int(key)].get('tier') or replayed[int(key)].get('error')}")
+    judged = refresh.replay_checks(rows, replayed, expect_resolved=expect_resolved, expect_unresolved=expect_unresolved)
+    write_json(folder / 'replay.json', dict(run=run, locator_version=FINE_COMPONENT_VERSION, provider_requests=0,
+                                            expect_resolved=expect_resolved, expect_unresolved=expect_unresolved,
+                                            replayed={str(k): v for k, v in replayed.items()}, **judged))
+    (folder / 'REPLAY.md').write_text(refresh.render_replay(run, rows, replayed, judged, FINE_COMPONENT_VERSION))
+    return folder / 'REPLAY.md'

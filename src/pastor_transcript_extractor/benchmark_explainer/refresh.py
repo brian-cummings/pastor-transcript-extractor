@@ -463,3 +463,63 @@ def render(name: str, rows: Mapping[str, Mapping], comparison: Mapping, names: M
                      f"{span(after.get('window'))} | {share(r['before']['outside_window_share'])} | "
                      f"{share(after.get('outside_window_share'))} | {_status_cell(r)} |")
     return '\n'.join(lines) + '\n'
+
+
+# ---- refresh-replay (free) ------------------------------------------------------------------------------------------
+
+ACCEPTED_TIERS = frozenset({'high', 'medium'})
+WINDOW_TOLERANCE_SECONDS = 1.0
+
+
+def replay_checks(rows: Mapping[str, Mapping], replayed: Mapping[int, Mapping], *, expect_resolved: list[int],
+                  expect_unresolved: list[int]) -> dict:
+    """Judge a no-request replay of the current Jev-first locator against a run's saved outcomes.
+
+    Fixed before the replay (pilot-1, 2026-11-26): each expected-resolved recording gets a medium or high window; each
+    expected-unresolved one stays low; every recording the run accepted (`stale`) keeps its window within 1 s; and
+    no replay needed a provider request (a refused request means the replay is not what production would do)."""
+    checks = []
+    for video, result in sorted(replayed.items()):
+        row = rows[str(video)]
+        accepted = result.get('tier') in ACCEPTED_TIERS and not result.get('refused') and not result.get('error')
+        if video in expect_resolved:
+            checks.append(dict(video_id=video, check='resolves', passed=accepted))
+        elif video in expect_unresolved:
+            checks.append(dict(video_id=video, check='stays unresolved',
+                               passed=result.get('tier') == 'low' and not result.get('refused')))
+        elif row['outcome'] == 'stale':
+            saved = (row.get('after') or {}).get('window') or {}
+            same = accepted and all(
+                saved.get(k) is not None and result.get(k) is not None
+                and abs(float(saved[k]) - float(result[k])) <= WINDOW_TOLERANCE_SECONDS
+                for k in ('start_seconds', 'end_seconds'))
+            checks.append(dict(video_id=video, check='window unchanged', passed=same))
+        else:
+            checks.append(dict(video_id=video, check='reported only', passed=None))
+    judged = [c for c in checks if c['passed'] is not None]
+    missing = sorted(set(expect_resolved + expect_unresolved) - set(replayed))
+    return dict(checks=checks, missing_expected=missing,
+                verdict='PASS' if judged and all(c['passed'] for c in judged) and not missing else 'FAIL')
+
+
+def render_replay(name: str, rows: Mapping[str, Mapping], replayed: Mapping[int, Mapping], judged: Mapping,
+                  version: str) -> str:
+    minutes = lambda r: ('—' if r.get('start_seconds') is None
+                         else f"{float(r['start_seconds']) / 60:.1f}-{float(r['end_seconds']) / 60:.1f} min")
+    saved_window = lambda row: minutes(((row.get('after') or row.get('before')) or {}).get('window') or {})
+    lines = [f'# Refresh {name}: replay of the current locator', '',
+             f'Locator `{version}`, replayed from saved Jev answers only; any request it would send is refused and '
+             'reported. Recordings the run dropped are not replayed.', '',
+             f"**Verdict: {judged['verdict']}.**" + (f" Expected but not replayed: {judged['missing_expected']}."
+                                                     if judged['missing_expected'] else ''), '',
+             '| Video | Outcome in run | Window in run | Replay tier | Replay window | Rival ratio | Refused | Check | Result |',
+             '| --- | --- | --- | --- | --- | --- | --- | --- | --- |']
+    by_video = {c['video_id']: c for c in judged['checks']}
+    for video, result in sorted(replayed.items()):
+        row, check = rows[str(video)], by_video[video]
+        outcome = '—' if check['passed'] is None else ('pass' if check['passed'] else 'FAIL')
+        ratio = result.get('competing_component_ratio')
+        lines.append(f"| {video} | {row['outcome']} | {saved_window(row)} | {result.get('tier') or result.get('error')} | "
+                     f"{minutes(result)} | {'—' if ratio is None else f'{ratio:.2f}'} | {result.get('refused', 0)} | "
+                     f"{check['check']} | {outcome} |")
+    return '\n'.join(lines) + '\n'

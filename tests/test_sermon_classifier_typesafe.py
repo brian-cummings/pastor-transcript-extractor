@@ -2139,3 +2139,26 @@ class TypeSafeFirstPassTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SermonMinutesTests(unittest.TestCase):
+    """v13 (pilot-1): a short talk by another speaker no longer competes with a full sermon."""
+
+    @staticmethod
+    def component(first_id: int, start: float, minutes: int, probability: float):
+        from pastor_transcript_extractor.sermon_classification import TranscriptBlock
+        from pastor_transcript_extractor.sermon_classifier_typesafe import TypeSafeBlockAnswer
+        blocks = [TranscriptBlock(first_id + i, [first_id + i], start + 60.0 * i, start + 60.0 * (i + 1), 'text')
+                  for i in range(minutes)]
+        answers = {b.block_id: TypeSafeBlockAnswer('principal_sermon', {'principal_sermon': probability}, 0.9, 'jev')
+                   for b in blocks}
+        return blocks, answers
+
+    def test_a_five_minute_talk_is_well_under_the_rival_threshold(self):
+        from pastor_transcript_extractor.sermon_classifier_typesafe import _component_score, _sermon_minutes
+        sermon, a1 = self.component(0, 1600.0, 16, 0.98)
+        talk, a2 = self.component(100, 1300.0, 5, 0.98)
+        answers = {**a1, **a2}
+        self.assertGreaterEqual(_component_score(talk, answers) / _component_score(sermon, answers), 0.75)  # old rule
+        self.assertAlmostEqual(_sermon_minutes(sermon, answers), 16 * 0.98)
+        self.assertLess(_sermon_minutes(talk, answers) / _sermon_minutes(sermon, answers), 0.45)

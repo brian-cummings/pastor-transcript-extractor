@@ -531,3 +531,19 @@ new blocks matched an old one, so every saved answer missed. Now (`benchmark_exp
   (their labelled blocks ran past it by 5% on average), so they are rescored once, at the cost of their edge blocks.
 - Pilot-1's 11 reclassified sermons: 205 blocks reused unchanged, 17 edge blocks cut, 0 fallbacks, 24 blocks from
   the Jev grid where the window extends past the old grid; no scored words outside the window.
+
+### 18.2 Rival stretches scored by sermon minutes (Brian, 2026-11-26: "go ahead")
+
+pilot-1's six unresolved recordings were not boundary-question failures. A free replay of the Jev-first locator from
+saved answers (`pilot-1/BOUNDARY_CASES.md`) showed confident block labels (0.96-0.99) and a locator rule: fine
+stretches were ranked by mean sermon probability × log2(seconds), and a runner-up at 0.75 or more of the best forced
+"low" confidence. The log let a 5-minute stewardship talk score about 0.8 of a 16-minute sermon. Locator
+`typesafe-local-boundary-map-v13-sermon-minutes` ranks fine stretches by sermon minutes (Σ block sermon probability ×
+block seconds); thresholds unchanged. Coarse component scores keep the old formula because they are part of the saved
+fine-block request state (changing them would invalidate every saved answer). Not fixed: one message split by hymns
+(895, 1284; merging across music would also merge Wamack's stewardship talks) and a Sabbath School class labelled
+sermon (1502, where abstaining is correct).
+
+Acceptance check, fixed before the replay: `refresh-replay --run pilot-1 --expect-resolved 455 1275 1278
+--expect-unresolved 895 1502` (free; every request refused): the three resolve, the two stay low, and the 11 accepted
+pilot windows are unchanged within 1 s. 1284 is reported only.

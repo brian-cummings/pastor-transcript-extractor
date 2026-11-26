@@ -357,3 +357,29 @@ class CompareTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReplayCheckTests(unittest.TestCase):
+    ROWS = {'1': dict(outcome='jev_unresolved'), '2': dict(outcome='jev_unresolved'),
+            '3': dict(outcome='stale', after=dict(window=dict(start_seconds=100.0, end_seconds=900.0))),
+            '4': dict(outcome='jev_unresolved')}
+
+    def judge(self, **changes):
+        replayed = {1: dict(tier='medium', start_seconds=10.0, end_seconds=20.0, refused=0),
+                    2: dict(tier='low', refused=0),
+                    3: dict(tier='high', start_seconds=100.4, end_seconds=900.0, refused=0),
+                    4: dict(tier='low', refused=0)}
+        for video, result in changes.items():
+            replayed[int(video[1:])] = result
+        return refresh.replay_checks(self.ROWS, replayed, expect_resolved=[1], expect_unresolved=[2])
+
+    def test_expected_outcomes_and_unchanged_windows_pass(self):
+        result = self.judge()
+        self.assertEqual(result['verdict'], 'PASS')
+        self.assertEqual([c['check'] for c in result['checks']],
+                         ['resolves', 'stays unresolved', 'window unchanged', 'reported only'])
+
+    def test_a_moved_window_a_refused_request_or_a_wrong_outcome_fails(self):
+        self.assertEqual(self.judge(v3=dict(tier='high', start_seconds=160.0, end_seconds=900.0, refused=0))['verdict'], 'FAIL')
+        self.assertEqual(self.judge(v1=dict(tier='medium', start_seconds=1.0, end_seconds=2.0, refused=1))['verdict'], 'FAIL')
+        self.assertEqual(self.judge(v2=dict(tier='medium', start_seconds=1.0, end_seconds=2.0, refused=0))['verdict'], 'FAIL')
