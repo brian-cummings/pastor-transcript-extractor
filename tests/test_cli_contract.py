@@ -140,6 +140,13 @@ GROUP_COMMANDS = {
         "topic-show-profile",
         "topic-stability-readiness",
         "topic-summarize-profile",
+        "profile-support",
+        "object-position",
+        "thought-units",
+        "pastor-fit",
+        "benchmark-explainer",
+        "church-fit",
+        "pastor-report",
     },
     "benchmark": {
         "add-profile",
@@ -195,6 +202,8 @@ GROUP_COMMANDS = {
         "sync-reviewed-speaker-evidence",
         "validate-pair-fixtures",
         "analyze-profile-metadata",
+        "review-name-variants",
+        "text-prefilter-check",
     },
     "media": {
         "archive-normalized",
