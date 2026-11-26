@@ -1,0 +1,97 @@
+import json
+import tempfile
+import unittest
+from decimal import Decimal
+from pathlib import Path
+from unittest import mock
+
+from pastor_transcript_extractor import deepinfra_transport as di
+from pastor_transcript_extractor import dossier
+from pastor_transcript_extractor.dossier import runner
+
+
+class FakeTransport:
+    def __init__(self, policy, calls):
+        self.policy, self.calls = policy, calls
+
+    def chat(self, messages, *, response_format=None):
+        self.calls.append(self.policy.reasoning_effort)
+        if self.policy is dossier.SUMMARY_POLICY:
+            user = messages[1]['content']
+            block_text = user.split('[block 0 at 0:00]\n', 1)[1].split('\n', 1)[0]
+            quote = ' '.join(block_text.split()[:8])
+            answer = dict(main_point='Grace comes first.', summary='He explains grace.', key_points=['grace'],
+                          quotes=[dict(block=0, text=quote), dict(block=0, text='words that were never said in this sermon')],
+                          uncertain='')
+        else:
+            answer = dict(overview='A grace preacher.', preaching_style='Expository.',
+                          outlook=[dict(theme='Grace', text='Grace first.', sermons=[1, 2]),
+                                   dict(theme='Prophecy', text='One sermon.', sermons=[2]),
+                                   dict(theme='Bad', text='No sermon.', sermons=[9])],
+                          interview_checks=['Ask about mentoring.'], bottom_line='Conservative on Sabbath.')
+        return di.ChatResult(content=json.dumps(answer), reasoning='r', finish_reason='stop', model=self.policy.model,
+                             input_tokens=1000, output_tokens=2000, usd=self.policy.cost(1000, 2000))
+
+
+def _signals(video):
+    return dict(blocks=[dict(ordinal=i, block_id=i, start_seconds=60.0 * i, end_seconds=60.0 * i + 60,
+                             text=f'sermon {video} block {i} the grace of God comes before anything we do',
+                             signals={'S:divine_grace_initiative': 0.9 if i == 1 else 0.1, 'T:jesus_person_work': 0.7})
+                        for i in range(4)])
+
+
+class QuoteTests(unittest.TestCase):
+    def test_quotes_must_appear_word_for_word_in_text_that_was_sent(self):
+        excerpts = [dict(ordinal=3, start_seconds=180.0, clock='3:00', text='And so, the grace of God comes first, friends.')]
+        kept, dropped = dossier.verify_quotes([dict(block=3, text='the grace of God comes first friends'),
+                                               dict(block=3, text='the grace of God is earned by our works')], excerpts)
+        self.assertEqual([q['clock'] for q in kept], ['3:00'])
+        self.assertEqual(len(dropped), 1)
+
+
+class RunTests(unittest.TestCase):
+    def test_end_to_end_with_a_fake_transport(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out = base / 'evaluation' / 'benchmark-explainer-v1'
+            (out / 'signals').mkdir(parents=True)
+            sermons = [dict(video_id=v, pastor='p1') for v in (11, 12)]
+            for v in (11, 12):
+                (out / 'signals' / f'v{v}.json').write_text(json.dumps(_signals(v)))
+            fit = dict(version='c', ranked=['p1'], pastors=dict(p1=dict(rank=1, sermons=2, want_fit=1.0, below_floor=[],
+                       wants=dict(W1=dict(score=1.0, breadth=dict(on_want_side=2, sermons=2))), avoids={})))
+            concerns = dict(church='Test Church', version='c', interview_only=['Administration'],
+                            concerns=[dict(id='W1', kind='want', name='Christ-centered', importance='high', floor=True)])
+            concerns_path = base / 'concerns.json'
+            concerns_path.write_text(json.dumps(concerns))
+            report = dict(explained=[dict(dimension='T:jesus_person_work', z=2.0, breadth=dict(on_his_side=2, sermons=2))])
+            calls = []
+            with mock.patch.object(runner.explainer, '_loaded', return_value=(out, base / 'db', sermons, {}, {}, [], {'p1': {}})), \
+                    mock.patch.object(runner, 'reading', return_value=fit), \
+                    mock.patch.object(runner, 'assemble', return_value=report), \
+                    mock.patch.object(runner.data, 'canonical_pool', side_effect=lambda db, s: s), \
+                    mock.patch.object(runner.data, 'pastor_names', return_value={'p1': 'Pastor One'}), \
+                    mock.patch.object(runner.data, 'video_details', return_value={
+                        11: dict(title='First', url='https://www.youtube.com/watch?v=aaaaaaaaaaa'),
+                        12: dict(title='Second', url='https://www.youtube.com/watch?v=bbbbbbbbbbb')}), \
+                    mock.patch.object(runner.values, 'reference_scales', return_value={}):
+                estimate = runner.run(base, concerns_path, min_sermons=1, check_only=True, echo=lambda *_: None)
+                self.assertEqual((estimate['summary_requests'], estimate['profile_requests']), (2, 1))
+                result = runner.run(base, concerns_path, min_sermons=1, ceiling_usd=Decimal('2'), echo=lambda *_: None,
+                                    transport_for=lambda policy: FakeTransport(policy, calls))
+                again = runner.run(base, concerns_path, min_sermons=1, ceiling_usd=Decimal('2'), echo=lambda *_: None,
+                                   transport_for=lambda policy: FakeTransport(policy, calls))
+            self.assertEqual(calls, ['low', 'low', 'high'])                 # the rerun was served from the cache
+            self.assertEqual(again['requests'], 0)
+            text = Path(result['written'][0]).read_text()
+            self.assertIn('# Sermon Summaries', text)
+            self.assertIn('one sermon only', text)                           # single-sermon theme marked
+            self.assertNotIn('## Bad', text)                                 # theme citing no real sermon left out
+            self.assertIn('Ideology label', text)                            # "Conservative" flagged, not edited
+            self.assertIn('2 that did not match were left out', text)        # one invented quote per sermon dropped
+            self.assertIn('Rank 1 of 1', text)
+            self.assertIn('Not measurable in sermons: Administration', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

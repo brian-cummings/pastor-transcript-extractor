@@ -147,6 +147,7 @@ GROUP_COMMANDS = {
         "benchmark-explainer",
         "church-fit",
         "pastor-report",
+        "dossier",
     },
     "benchmark": {
         "add-profile",

@@ -1,0 +1,267 @@
+"""`pte analysis dossier`: write DOSSIER.md and dossier.json per pastor, plus INDEX.md, under
+`<base>/evaluation/dossier/<concerns version>/` (a calibration run writes `<base>/evaluation/dossier/calibration-p<id>/`
+with COMPARISON.md beside the reference summaries)."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+import json
+import re
+from pathlib import Path
+from typing import Callable, Mapping, Sequence
+
+from ..benchmark_explainer import data, render as explainer_render, runner as explainer, values
+from ..bound_claims.common import ensure_outside_repository, read_json, watch_url, write_json
+from ..church_fit import reading
+from ..pastor_report import assemble
+from . import (PROFILE_POLICY, SUMMARY_POLICY, VERSION, Caller, check_profile, expected_usd, profile_messages,
+               summary_messages, verify_quotes)
+from .sermon_input import build
+
+DEFAULT_TOP, DEFAULT_MIN_SERMONS = 5, 5
+MEASURES = ('F:sermon_minutes', 'F:scripture_references_per_1000_words', 'F:scripture_text_engagement',
+            'H:exegetical_exposition', 'H:doctrinal_argument', 'H:narrative_illustration', 'H:practical_application')
+
+
+def reference_summaries(markdown_path: Path) -> dict[str, dict]:
+    """YouTube id -> {'heading', 'text'} from a summary document laid out like Brian's Henry Johnson file."""
+    text = markdown_path.read_text(encoding='utf-8')
+    found = {}
+    for section in re.split(r'\n(?=## )', text):
+        match = re.search(r'watch\?v=([\w-]{11})', section)
+        if not match or not section.startswith('## '):
+            continue
+        heading = section.split('\n', 1)[0][3:].strip()
+        body = [line for line in section.split('\n')[1:] if line.strip() and 'youtube.com' not in line]
+        found[match.group(1)] = dict(heading=heading, text=' '.join(line.strip() for line in body))
+    return found
+
+
+def select(fit: Mapping, *, top: int, min_sermons: int, profile_keys: Sequence[str] | None) -> list[str]:
+    if profile_keys:
+        missing = [p for p in profile_keys if p not in fit['pastors']]
+        if missing:
+            raise ValueError(f'Not in the church-fit reading (fewer than 3 sermons or unscored): {missing}')
+        return list(profile_keys)
+    pastors = fit['pastors']
+    return [p for p in fit['ranked'] if p.startswith('p') and pastors[p]['sermons'] >= min_sermons
+            and not pastors[p].get('below_floor')][:top]
+
+
+def _value_text(name: str, value: float | None) -> str:
+    if value is None:
+        return 'n/a'
+    if name.startswith('F:'):
+        return f'{value:.1%}' if name == 'F:scripture_text_engagement' else f'{value:.1f}'
+    return f'{value:.0%} of preaching blocks'
+
+
+def measure_rows(pastor: str, table: Mapping, scales: Mapping) -> list[dict]:
+    rows = []
+    for name in MEASURES:
+        value = table.get(pastor, {}).get(name, {}).get('value')
+        median = scales.get(name, (None, None))[0]
+        rows.append(dict(name=name, label=explainer_render.label(name), value=_value_text(name, value),
+                         typical=_value_text(name, median), z=values.z(value, name, scales)))
+    return rows
+
+
+def tables_text(report: Mapping, measures: Sequence[Mapping]) -> str:
+    lines = ['Distinctive and stable traits (against about 100 other preachers):']
+    for row in report['explained']:
+        direction = 'more' if row['z'] > 0 else 'less'
+        breadth = row.get('breadth') or {}
+        lines.append(f"- {direction}: {explainer_render.label(row['dimension'])} (z {row['z']:+.1f}; on his side of "
+                     f"typical in {breadth.get('on_his_side', '?')}/{breadth.get('sermons', '?')} sermons)")
+    lines.append('Preaching measures (his value; typical):')
+    lines += [f"- {m['label']}: {m['value']}; typical {m['typical']}" for m in measures]
+    return '\n'.join(lines)
+
+
+def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_sermons: int = DEFAULT_MIN_SERMONS,
+        profile_ids: Sequence[int] = (), compare: Path | None = None, ceiling_usd: Decimal = Decimal('6.00'),
+        check_only: bool = False, transport_for: Callable | None = None, echo=print) -> dict:
+    from ..bound_claims.ledger import PilotLedger
+    from ..deepinfra_transport import DeepInfraTransport
+    concerns = read_json(concerns_path)
+    out, database, sermons, scored, measured, dimensions, table = explainer._loaded(base_dir)
+    fit = reading(concerns, sermons, scored, measured, table)
+    keys = [p['pastor'] for p in data.canonical_pool(database, [dict(pastor=data.pool_key(i)) for i in profile_ids])]
+    if compare is not None and len(keys) != 1:
+        raise ValueError('--compare needs exactly one --profile-id (the pastor the reference document describes)')
+    chosen = select(fit, top=top, min_sermons=min_sermons, profile_keys=keys or None)
+    reference = reference_summaries(compare) if compare is not None else None
+    names = data.pastor_names(database, chosen)
+    pool = sorted({s['pastor'] for s in sermons if s['pastor'].startswith('p')})
+    scales = values.reference_scales(table, pool)
+    root = ensure_outside_repository(out.parent / 'dossier')
+    target = root / (f'calibration-{chosen[0]}' if reference is not None else concerns['version'])
+
+    plans = []
+    for pastor in chosen:
+        videos = sorted(s['video_id'] for s in sermons if s['pastor'] == pastor)
+        details = data.video_details(database, videos)
+        if reference is not None:
+            by_youtube = {(details[v]['url'] or '').split('v=')[-1][:11]: v for v in videos}
+            videos = [by_youtube[y] for y in reference if y in by_youtube]
+            missing = [y for y in reference if y not in by_youtube]
+            if missing:
+                echo(f'Reference sermons not in the analyzed pool (left out): {missing}')
+        items = []
+        for video in videos:
+            built = build(read_json(out / 'signals' / f'v{video}.json'))
+            sermon = dict(video_id=video, title=details[video]['title'], url=details[video]['url'], pastor_name=names[pastor])
+            items.append(dict(sermon=sermon, built=built, messages=summary_messages(sermon, built)))
+        plans.append(dict(pastor=pastor, items=items, details=details))
+
+    transport_for = transport_for or (lambda policy: DeepInfraTransport(policy))
+    caller = Caller(root / 'cache', ledger=None, transport_for=transport_for)
+    pending = [i for p in plans for i in p['items'] if caller.cached('summary', SUMMARY_POLICY, i['messages']) is None]
+    estimate = dict(pastors=[names[p['pastor']] for p in plans], sermons=sum(len(p['items']) for p in plans),
+                    summary_requests=len(pending), profile_requests=len(plans),
+                    expected_usd=str(round(sum(expected_usd(SUMMARY_POLICY, i['messages'], 'summary') for i in pending)
+                                           + len(plans) * PROFILE_POLICY.cost(25000, 30000), 2)),
+                    words_sent_share=round(sum(i['built']['stats']['words_sent'] for p in plans for i in p['items'])
+                                           / max(1, sum(i['built']['stats']['words'] for p in plans for i in p['items'])), 2),
+                    ceiling_usd=str(ceiling_usd), output=str(target))
+    if check_only:
+        return estimate
+
+    run_dir = target / 'runs' / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    run_dir.mkdir(parents=True, exist_ok=True)
+    caller.ledger = PilotLedger(run_dir / 'ledger.json', ceiling_usd=ceiling_usd,
+                                ceiling_attempts=len(pending) + len(plans) + 2, journal=True)
+    written = []
+    try:
+        for plan in plans:
+            pastor = plan['pastor']
+            summaries, dropped_quotes = [], 0
+            for number, item in enumerate(plan['items'], 1):
+                record = caller.call('summary', SUMMARY_POLICY, item['messages'], f"v{item['sermon']['video_id']}")
+                if record is None:
+                    continue
+                answer = record['answer']
+                kept, dropped = verify_quotes(answer.get('quotes', []), item['built']['excerpts'])
+                dropped_quotes += len(dropped)
+                summaries.append(dict(item['sermon'], main_point=answer.get('main_point', ''), summary=answer.get('summary', ''),
+                                      key_points=answer.get('key_points', []), uncertain=answer.get('uncertain', ''),
+                                      quotes=kept, dropped_quotes=dropped, input_stats=item['built']['stats'],
+                                      usd=record.get('usd')))
+                echo(f"{names[pastor]}: sermon {number}/{len(plan['items'])} ({caller.requests} requests; "
+                     f"ledger ${caller.ledger.committed_usd()})")
+            report = assemble(pastor, sermons, scored, measured, table, dimensions, fit)
+            measures = measure_rows(pastor, table, scales)
+            profile = None
+            if summaries:
+                record = caller.call('profile', PROFILE_POLICY, profile_messages(names[pastor], summaries,
+                                                                                  tables_text(report, measures)), pastor)
+                if record is not None:
+                    profile, warnings = check_profile(record['answer'], len(summaries))
+                    profile['warnings'], profile['usd'] = warnings, record.get('usd')
+            dossier = dict(version=VERSION, pastor=pastor, name=names[pastor], concerns=concerns['version'],
+                           fit=fit['pastors'][pastor], ranked_of=len(fit['ranked']), report=report, measures=measures,
+                           summaries=summaries, profile=profile, dropped_quotes=dropped_quotes,
+                           interview_only=concerns.get('interview_only', []), concerns_list=concerns['concerns'],
+                           model=SUMMARY_POLICY.model,
+                           failures=[f for f in caller.failures if f['label'] == pastor
+                                     or f['label'] in {f"v{i['sermon']['video_id']}" for i in plan['items']}])
+            folder = target / f'profile-{pastor[1:]}'
+            folder.mkdir(parents=True, exist_ok=True)
+            write_json(folder / 'dossier.json', dossier)
+            (folder / 'DOSSIER.md').write_text(markdown(dossier, concerns), encoding='utf-8')
+            written.append(folder / 'DOSSIER.md')
+            if reference is not None:
+                (target / 'COMPARISON.md').write_text(comparison(dossier, reference), encoding='utf-8')
+    finally:
+        caller.ledger.checkpoint()
+        caller.ledger.close()
+    spent = caller.ledger.committed_usd()
+    if reference is None:
+        (target / 'INDEX.md').write_text(index(written, plans, names, fit, concerns), encoding='utf-8')
+    return estimate | dict(written=[str(p) for p in written], requests=caller.requests, failures=caller.failures,
+                           committed_usd=str(spent), ledger=str(run_dir / 'ledger.json'))
+
+
+def _link(url: str | None, seconds: float | None) -> str:
+    return watch_url(url, seconds) if url and seconds is not None else (url or '')
+
+
+def markdown(d: Mapping, concerns: Mapping) -> str:
+    p = d['profile'] or {}
+    church = concerns['church']
+    lines = [f"# {d['name']} — Sermon Summaries & Preaching Profile", '',
+             f"*A review dossier for {church}. {len(d['summaries'])} sermons. Written by {d['model']} from the sermons' "
+             'saved analysis; fit numbers, traits and measures are computed, not written.*', '']
+    if p.get('overview'):
+        lines += ['# Overview', '', p['overview'], '']
+    lines += ['# Sermon Summaries', '']
+    for n, s in enumerate(d['summaries'], 1):
+        lines += [f"## {n}. {s['title']}", '', f"YouTube: {s['url']}  ", f"**Main point:** {s['main_point']}", '', s['summary'], '']
+        for q in s['quotes']:
+            lines.append(f"> \"{q['text']}\" — [{q['clock']}]({_link(s['url'], q['start_seconds'])})")
+        lines.append('')
+    if p.get('preaching_style'):
+        lines += ['# What His Preaching Is Like', '', p['preaching_style'], '']
+    lines += ['| Measure | His | Typical |', '| --- | --- | --- |'] + [f"| {m['label']} | {m['value']} | {m['typical']} |" for m in d['measures']] + ['']
+    if d['report']['explained']:
+        lines += ['**Distinctive and stable against about 100 other preachers (computed):**', '']
+        lines += [f"- {'More' if r['z'] > 0 else 'Less'}: {explainer_render.label(r['dimension'])} (z {r['z']:+.1f})" for r in d['report']['explained']] + ['']
+    if p.get('outlook'):
+        lines += ['# Likely Theological Outlook', '']
+        for t in p['outlook']:
+            cite = ', '.join(str(n) for n in t['sermons'])
+            lines += [f"## {t['theme']}", '', t['text'] + f" *(Sermons {cite}{'; one sermon only' if t['single_sermon'] else ''}.)*", '']
+    fit = d['fit']
+    lines += [f'# Fit for {church} (computed)', '',
+              f"Rank {fit['rank']} of {d['ranked_of']}; want fit {fit['want_fit']:+.2f}"
+              + (f"; **below the floor on {', '.join(fit['below_floor'])}**" if fit.get('below_floor') else '') + '.', '',
+              '| Concern | Importance | Score | Sermons on the want side |', '| --- | --- | --- | --- |']
+    for c in d['concerns_list']:
+        if c['kind'] != 'want':
+            continue
+        w = fit['wants'][c['id']]
+        score = '—' if w['score'] is None else f"{w['score']:+.1f}"
+        lines.append(f"| {c['id']} {c['name']} | {c['importance']}{', floor' if c.get('floor') else ''} | {score} | "
+                     f"{w['breadth']['on_want_side']}/{w['breadth']['sermons']} |")
+    for a, m in fit['avoids'].items():
+        lines.append(f"\nAvoid {a}: {m['blocks']} matching blocks in {m['sermons']} sermons" + (' (listed for review).' if m['review'] else '.'))
+    lines += ['', '# To Check in Interviews', '']
+    lines += [f'- {x}' for x in p.get('interview_checks', [])]
+    lines += [f'- Not measurable in sermons: {x}' for x in d['interview_only']] + ['']
+    if p.get('bottom_line'):
+        lines += ['# Bottom Line', '', p['bottom_line'], '']
+    sent = sum(s['input_stats']['words_sent'] for s in d['summaries'])
+    total = sum(s['input_stats']['words'] for s in d['summaries'])
+    lines += ['# Method and Limits', '',
+              f"- {len(d['summaries'])} sermons summarized from their saved block outline plus {sent:,} of {total:,} words of "
+              'selected text (salvation, appeal and public-life blocks, each topic\'s strongest block, the opening and closing).',
+              f"- Quotes are checked word for word against the transcript; {d['dropped_quotes']} that did not match were left out.",
+              '- Fit numbers, distinctive traits and preaching measures are computed from the full corpus, not written by the model.',
+              '- The Christian nationalism concern (A2) is measured only for sermons added before 2026-11-25.',
+              f"- Dossier {VERSION}; concerns {d['concerns']}."]
+    lines += [f'- Check: {w}' for w in p.get('warnings', [])]
+    lines += [f"- Failed request: {f['label']} ({f['error'][:120]})" for f in d['failures']]
+    return '\n'.join(lines) + '\n'
+
+
+def comparison(d: Mapping, reference: Mapping[str, Mapping]) -> str:
+    lines = [f"# Calibration: {d['name']} — dossier vs reference summaries", '',
+             'Acceptance (fixed before the run): at least 15 of 17 sermons state the same main point as the reference, '
+             'or the difference is justified by a transcript passage; no profile claim without a cited sermon.', '',
+             '| # | Sermon | Reference | Dossier main point | Same main point? |', '| --- | --- | --- | --- | --- |']
+    by_youtube = {(s['url'] or '').split('v=')[-1][:11]: s for s in d['summaries']}
+    for n, (youtube, ref) in enumerate(reference.items(), 1):
+        s = by_youtube.get(youtube)
+        ours = s['main_point'] if s else '(not summarized)'
+        lines.append(f"| {n} | {ref['heading'].replace('|', '/')} | {ref['text'][:400].replace('|', '/')} | {ours.replace('|', '/')} | |")
+    return '\n'.join(lines) + '\n'
+
+
+def index(written: Sequence[Path], plans, names, fit, concerns) -> str:
+    lines = [f"# Dossiers for {concerns['church']} ({concerns['version']})", '',
+             '| Rank | Pastor | Sermons | Want fit | Dossier |', '| --- | --- | --- | --- | --- |']
+    for plan, path in zip(plans, written):
+        row = fit['pastors'][plan['pastor']]
+        lines.append(f"| {row['rank']} | {names[plan['pastor']]} | {row['sermons']} | {row['want_fit']:+.2f} | "
+                     f"[DOSSIER.md]({path.parent.name}/DOSSIER.md) |")
+    return '\n'.join(lines) + '\n'
