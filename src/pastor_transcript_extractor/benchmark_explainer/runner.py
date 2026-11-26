@@ -278,7 +278,8 @@ def sermon_decide(base_dir: Path, video_ids: list[int], decision: str) -> dict:
     for video in video_ids:
         decisions[str(video)] = decision
     write_json(path, decisions)
-    return dict(Counter(decisions.get(key, 'keep') for key in checks))
+    counts = dict(Counter(decisions.get(key, 'keep') for key in checks))   # benchmark recordings
+    return counts | dict(pool_sermons_dropped=sorted(int(k) for k, v in decisions.items() if k in pool and v == 'drop'))
 
 
 def _active_sermons(out: Path) -> list[dict]:
