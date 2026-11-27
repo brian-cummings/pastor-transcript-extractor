@@ -371,21 +371,19 @@ def fit_section(d: Mapping, concerns: Mapping) -> list[str]:
         names = ', '.join(c['name'] for c in required if c['id'] in fit['below_floor'])
         lines.append(f"\n❌ **Below average on a required concern ({names}),** so he is listed after every preacher "
                      'who meets the requirements, whatever his other scores.')
-    # One short block per concern, not a table: Google Docs cannot break lines inside an imported table cell, and a
-    # five-column table with bars runs off the page.
-    lines += ['', "**The church's wants, one by one:**", '']
-    # Most important first (the church's own order within a weight); a required concern is marked, not given a column.
+    # A table like the measures table: one short item per cell (Google Docs cannot break lines inside an imported cell),
+    # most important first (the church's own order within a weight), a required concern marked rather than a column.
+    lines += ['', '| What the church wants | Weight | Place | Compared with the others | His sermons above typical |',
+              '| --- | --- | --- | --- | --- |']
     for c in sorted(wants, key=lambda c: -weights.get(c['importance'], 0)):
         w, spot = fit['wants'][c['id']], ctx['wants'].get(c['id'])
         weight = readable.weight_words(weights[c['importance']]) if c['importance'] in weights else c['importance']
         mark = (' ✱❌' if c['id'] in (fit.get('below_floor') or []) else ' ✱✅') if c.get('floor') else ''
-        lines.append(f"**{c['name']}**{mark} ({weight})")
-        if spot is None:
-            lines.append('- Not measured')
-        else:
-            word, colour, _ = readable.band(spot)
-            lines.append(f"- {readable.bar(spot)} {word}: {readable.rank_words(spot)}")
-        lines += [f"- Above the typical preacher in {w['breadth']['on_want_side']} of his {w['breadth']['sermons']} sermons", '']
+        place, compared = ('—', 'Not measured') if spot is None else (
+            readable.bar(spot), f"{readable.band(spot)[0]}: {readable.rank_words(spot)}")
+        lines.append(f"| **{c['name']}**{mark} | {weight} | {place} | {compared} | "
+                     f"{w['breadth']['on_want_side']} of {w['breadth']['sermons']} |")
+    lines.append('')
     if required:
         lines += [f"✱ *Required:* the church asked that a candidate be at least average (the middle preacher) on "
                       f"this; ✅ met, ❌ below average. {round(100 * ctx['below_floor'] / ctx['ranked'])}% of preachers scored fall short on at least one required "

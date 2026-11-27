@@ -96,9 +96,9 @@ def bar(spot: Mapping) -> str:
 
 
 def cells(filled: int) -> str:
-    """Filled cells inside a code span (Google Docs draws them as one solid green bar) and empty cells as plain text
-    (grey shade), so the bar has no gaps and only the filled part is green."""
-    return (f'`{FILLED * filled}`' if filled else '') + EMPTY * (BAR_CELLS - filled)
+    """Plain text, no code span: Google Docs draws a code span in a wider green font than plain text, so a mixed bar
+    came out uneven. Plain blocks keep every bar the same length: filled solid, empty a grey shade."""
+    return FILLED * filled + EMPTY * (BAR_CELLS - filled)
 
 
 def percent(spot: Mapping) -> int:
