@@ -21,7 +21,6 @@ from pastor_transcript_extractor.speaker_pair_diagnostics import (
 from pastor_transcript_extractor.speaker_pair_eligibility import (
     AutomaticSpeakerObservationEligibility,
     assess_automatic_speaker_observation,
-    offline_cached_clips_enabled,
 )
 from pastor_transcript_extractor.speaker_shadow_association import (
     ProfileAssociationReadiness,
@@ -552,10 +551,7 @@ def _prepare_association_exemplars_uncached(
                 if not plan_only
                 else None
             )
-            if unchanged is not None and not (
-                offline_cached_clips_enabled()
-                and unchanged.reason_code == "archived_media_unavailable"
-            ):   # an offline-archive blocker is not deterministic once cached clips may be used
+            if unchanged is not None:
                 count(
                     profile.profile_id,
                     f"cached:{unchanged.stage}:{unchanged.reason_code}",

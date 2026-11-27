@@ -36,9 +36,20 @@ class ExemplarPreparationStateTests(unittest.TestCase):
         values.update(overrides)
         return self.cache.record(**values)
 
+    def test_offline_archive_blocker_is_rechecked_every_run(self):
+        state = self._record(reason_code="archived_media_unavailable")
+        self.assertEqual("each_run", state.retry_policy)
+        self.assertIsNone(
+            self.cache.unchanged_deterministic_failure(
+                profile_id=107,
+                observation_fingerprint="observation-a",
+                evidence_fingerprint=state.evidence_fingerprint,
+            )
+        )
+
     def test_deterministic_failure_is_idempotent_until_evidence_changes(self):
-        first = self._record()
-        second = self._record()
+        first = self._record(reason_code="verified_normalized_media_unavailable")
+        second = self._record(reason_code="verified_normalized_media_unavailable")
 
         self.assertEqual(first, second)
         self.assertEqual(1, len(self.cache.latest_states()))

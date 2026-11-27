@@ -29,11 +29,16 @@ class ExemplarPreparationState:
     created_at: str
 
 
+ENVIRONMENTAL_REASON_CODES = frozenset({"archived_media_unavailable"})
+
+
 def exemplar_failure_policy(
     stage: str,
     reason_code: str,
 ) -> tuple[str, str | None, bool]:
     """Return retry policy, repair action, and automatic-retry permission."""
+    if reason_code in ENVIRONMENTAL_REASON_CODES:
+        return "each_run", "prepare_canonical_audio", True
     if stage in {"media_registration", "media_verification"}:
         return "when_evidence_changes", "prepare_canonical_audio", True
     if stage in {"extraction_lookup", "transcript_span_selection"}:
@@ -78,6 +83,9 @@ class ExemplarPreparationStateCache:
             or state.evidence_fingerprint != evidence_fingerprint
             or state.outcome != "blocked"
             or state.retry_policy == "each_run"
+            # Storage offline is not a property of the recording: re-check every run, including blockers saved
+            # before this rule (they carry "when_evidence_changes", and their evidence does not change on remount).
+            or state.reason_code in ENVIRONMENTAL_REASON_CODES
         ):
             return None
         return state
