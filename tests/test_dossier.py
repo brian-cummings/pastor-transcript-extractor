@@ -139,8 +139,9 @@ class ReadableTests(unittest.TestCase):
         self.assertEqual((tied['lower'], tied['higher'], tied['others']), (0, 1, 4))
         self.assertEqual(readable.band(tied)[0], 'Typical')                 # not 'Among the weakest'
         top = readable.place(9, [1, 2, 3])
-        self.assertEqual((readable.bar(top), readable.band(top)[0]), ('🟩' * 10, 'Among the strongest'))
-        self.assertEqual(readable.bar(readable.place(0, [1, 2])), '⬜' * 10)
+        self.assertEqual((readable.bar(top), readable.band(top)[0]), ('`' + '█' * 10 + '`', 'Among the strongest'))
+        self.assertEqual(readable.bar(readable.place(0, [1, 2])), '░' * 10)
+        self.assertEqual(readable.cells(7), '`███████`░░░')         # only the filled part is in the code span
         self.assertEqual(readable.rank_words(readable.place(5, [1, 2, 9, 9])), 'higher than 50% of preachers')
         self.assertEqual(readable.rank_words(readable.place(0, [1, 2])), 'the lowest of all preachers')
         self.assertIsNone(readable.place(None, [1]))
@@ -152,7 +153,7 @@ class ReadableTests(unittest.TestCase):
             dict(id='W2', kind='want', name='Service', importance='medium'),
             dict(id='W1', kind='want', name='Christ-centered', importance='high', floor=True),
             dict(id='A1', kind='avoid', name='Partisan preaching', importance='high', **{'for': ['P:advocative']})])
-        for pastor, expect in (('p1', ['**Overall fit: Among the strongest** 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 ranked first of the 5 preachers scored', 'the highest of all preachers', 'Among the strongest', '**Christ-centered** ✱✅ (counts double)', 'counts double',
+        for pastor, expect in (('p1', ['**Overall fit: Among the strongest** `██████████` ranked first of the 5 preachers scored', 'the highest of all preachers', 'Among the strongest', '**Christ-centered** ✱✅ (counts double)', 'counts double',
                                        'Not measured', 'none found in his 6 sermons', '20% of preachers scored fall short']),
                                ('p5', ['✱❌', 'listed after every preacher', '⚠️ Flagged for review'])):
             d = dict(fit=fit['pastors'][pastor], concerns_list=concerns['concerns'],
