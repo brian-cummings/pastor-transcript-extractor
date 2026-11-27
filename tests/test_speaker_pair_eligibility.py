@@ -179,6 +179,32 @@ class SpeakerPairEligibilityTests(unittest.TestCase):
         self.assertTrue(result.eligible)
         self.assertEqual(self.observation.id, result.observation.id)
 
+    def test_offline_archive_is_admitted_only_in_offline_cached_clip_mode(self) -> None:
+        from pastor_transcript_extractor.media_artifacts import ArchivedMediaUnavailableError
+        from pastor_transcript_extractor.speaker_pair_eligibility import (
+            offline_cached_clips,
+            offline_cached_clips_enabled,
+        )
+
+        def assess(error):
+            with patch(
+                "pastor_transcript_extractor.speaker_pair_eligibility."
+                "get_verified_normalized_media_artifact",
+                side_effect=error,
+            ):
+                return assess_automatic_speaker_observation(self.database, self.video.id)
+
+        self.media.id = 7
+        offline = ArchivedMediaUnavailableError(self.media, Path("/Volumes/offline/normalized.wav"))
+        self.assertEqual("archived_media_unavailable", assess(offline).reason_code)
+        with offline_cached_clips():
+            admitted = assess(offline)
+            unknown = assess(ArchivedMediaUnavailableError(None, Path("/Volumes/offline/x.wav")))
+        self.assertFalse(offline_cached_clips_enabled())
+        self.assertTrue(admitted.eligible)
+        self.assertIs(self.media, admitted.media_artifact)
+        self.assertEqual("archived_media_unavailable", unknown.reason_code)   # no registered artifact: still refused
+
     def test_unreadable_latest_extraction_is_excluded(self) -> None:
         self.proposed_path.unlink()
 

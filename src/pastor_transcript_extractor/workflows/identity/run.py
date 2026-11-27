@@ -72,6 +72,7 @@ class IdentityWorkflowRequest:
     )
     promotion_successful_profile_value: float = 1.0
     promotion_contaminated_profile_cost: float = 3.0
+    offline_cached_clips: bool = False
 
 
 @dataclass(frozen=True, slots=True)

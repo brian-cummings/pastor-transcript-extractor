@@ -166,6 +166,15 @@ def identity_run_command(
             "artifact aggregation remain serialized."
         ),
     ),
+    offline_cached_clips: bool = typer.Option(
+        False,
+        "--offline-cached-clips",
+        help=(
+            "Audio archive offline: let speaker matching and machine-assignment evidence use cached, "
+            "checksum-verified clips without reading the archived audio. A recording or profile reference "
+            "whose clips are not cached is skipped, as now."
+        ),
+    ),
     base_dir: Path | None = typer.Option(
         None,
         help="Override app data directory.",
@@ -197,6 +206,7 @@ def identity_run_command(
         promotion_judgment_root=resolved_promotion_judgment_root,
         promotion_successful_profile_value=promotion_successful_profile_value,
         promotion_contaminated_profile_cost=promotion_contaminated_profile_cost,
+        offline_cached_clips=offline_cached_clips,
     )
     if _identity_workflow_invoker is None:
         raise RuntimeError("Identity workflow was not configured.")

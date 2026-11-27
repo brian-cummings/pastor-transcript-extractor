@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import math
@@ -51,6 +52,27 @@ class VerifiedAutomaticPairSelection:
     selection_attempts: int
     rejection_counts: dict[str, int]
 
+
+
+
+# Brian, 2026-11-26: with the audio archive offline, matching may run on cached, checksum-verified clips. Off by
+# default; `pte identity run --offline-cached-clips` turns it on only around speaker matching and machine-assignment
+# evidence. Process-wide (worker threads read it), never on for archival, canonical preparation or review audio.
+_OFFLINE_CACHED_CLIPS = False
+
+
+def offline_cached_clips_enabled() -> bool:
+    return _OFFLINE_CACHED_CLIPS
+
+
+@contextmanager
+def offline_cached_clips(enabled: bool = True):
+    global _OFFLINE_CACHED_CLIPS
+    previous, _OFFLINE_CACHED_CLIPS = _OFFLINE_CACHED_CLIPS, bool(enabled)
+    try:
+        yield
+    finally:
+        _OFFLINE_CACHED_CLIPS = previous
 
 def select_verified_automatic_speaker_pair(
     database: Database,
@@ -310,11 +332,16 @@ def assess_automatic_speaker_observation(
                 verification_cache=verification_cache,
                 required_window=window,
             )
-        except ArchivedMediaUnavailableError:
-            return AutomaticSpeakerObservationEligibility(
-                "archived_media_unavailable",
-                observation=observation,
-            )
+        except ArchivedMediaUnavailableError as error:
+            if not (offline_cached_clips_enabled() and error.artifact is not None):
+                return AutomaticSpeakerObservationEligibility(
+                    "archived_media_unavailable",
+                    observation=observation,
+                )
+            # Offline cached-clip mode: admit on the registered artifact (its recorded checksum) without reading the
+            # archived bytes. Every clip is then served from the span cache, which verifies the clip's own checksum
+            # and its binding to this source checksum; a clip that is not cached needs the source and fails closed.
+            media = error.artifact
         except OSError:
             media = None
     else:

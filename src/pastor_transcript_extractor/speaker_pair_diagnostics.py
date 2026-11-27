@@ -215,7 +215,12 @@ class AudioSpanCache:
         """
         if not content_sha256:
             raise ValueError("verified source audio hash is required")
-        file_stat = source_audio_path.stat()
+        try:
+            file_stat = source_audio_path.stat()
+        except OSError:
+            # Offline cached-clip mode: the source is an unreachable archive link. Nothing is remembered, so a clip
+            # that is not cached still goes through `_source_audio_sha256`, which fails closed.
+            return
         key = (
             str(source_audio_path.expanduser().resolve()),
             file_stat.st_size,

@@ -3250,6 +3250,7 @@ def run_identity_workflow_service(
     backfiller=None,
     reviewed_evidence_renderer=None,
     review_prewarmer=None,
+    offline_cached_clips: bool = False,
 ) -> None:
     associator = associator or _identity_association_commands.shadow_associate_speakers_command
     discoverer = discoverer or shadow_discover_profiles_command
@@ -3434,27 +3435,28 @@ def run_identity_workflow_service(
                 "Association stage: global or ambiguous inputs changed; "
                 "running conservative full refresh."
             )
-    current_association_reports = execute_association_stage(
-        AssociationExecutionRequest(
-            youtube_video_id=youtube_video_id,
-            all_extractions=all_extractions,
-            plan_only=plan_only,
-            jobs=jobs,
-            model_path=(
-                runtime_evaluation_root
-                / "speaker-pairs/models/"
-                "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+    with speaker_pair_eligibility.offline_cached_clips(offline_cached_clips):
+        current_association_reports = execute_association_stage(
+            AssociationExecutionRequest(
+                youtube_video_id=youtube_video_id,
+                all_extractions=all_extractions,
+                plan_only=plan_only,
+                jobs=jobs,
+                model_path=(
+                    runtime_evaluation_root
+                    / "speaker-pairs/models/"
+                    "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+                ),
+                model_sha256=DEFAULT_SPEAKER_MODEL_SHA256,
+                policy_path=association_policy_path,
+                evaluation_root=speaker_evaluation_root,
+                cache_dir=runtime_evaluation_root / "speaker-pairs/cache",
+                output_root=runtime_evaluation_root / "speaker-associations/shadow-runs",
+                base_dir=base_dir,
             ),
-            model_sha256=DEFAULT_SPEAKER_MODEL_SHA256,
-            policy_path=association_policy_path,
-            evaluation_root=speaker_evaluation_root,
-            cache_dir=runtime_evaluation_root / "speaker-pairs/cache",
-            output_root=runtime_evaluation_root / "speaker-associations/shadow-runs",
-            base_dir=base_dir,
-        ),
-        association_cache,
-        associator=associator,
-    )
+            association_cache,
+            associator=associator,
+        )
     exemplar_state_cache = identity_exemplar_preparation.ExemplarPreparationStateCache(
         runtime_evaluation_root / "speaker-pairs/cache"
     )
@@ -3534,25 +3536,26 @@ def run_identity_workflow_service(
             f"unchanged={current_reconciliation.unchanged}."
         )
 
-    machine_stage = run_machine_assignment_stage(
-        paths.database,
-        reports=current_association_reports,
-        reviewed_evidence=reviewed_evidence,
-        policy_path=machine_assignment_policy_path
-        or Path(
-            "evaluation/speaker-associations/policies/"
-            "machine-assignment-human-on-loop-v1.json"
-        ),
-        verification_cache=machine_cache,
-        excluded_observation_fingerprints=(
-            _held_out_speaker_fixture_fingerprints(
-                runtime_evaluation_root / "speaker-pairs/fixtures"
-            )
-        ),
-        database_video_id=database_video_id,
-        plan_only=plan_only,
-        activate_canary=effective_apply_machine,
-    )
+    with speaker_pair_eligibility.offline_cached_clips(offline_cached_clips):
+        machine_stage = run_machine_assignment_stage(
+            paths.database,
+            reports=current_association_reports,
+            reviewed_evidence=reviewed_evidence,
+            policy_path=machine_assignment_policy_path
+            or Path(
+                "evaluation/speaker-associations/policies/"
+                "machine-assignment-human-on-loop-v1.json"
+            ),
+            verification_cache=machine_cache,
+            excluded_observation_fingerprints=(
+                _held_out_speaker_fixture_fingerprints(
+                    runtime_evaluation_root / "speaker-pairs/fixtures"
+                )
+            ),
+            database_video_id=database_video_id,
+            plan_only=plan_only,
+            activate_canary=effective_apply_machine,
+        )
     machine_policy = machine_stage.policy
     machine_readiness = machine_stage.readiness
     machine_plan = machine_stage.plan
@@ -3938,6 +3941,7 @@ def _invoke_identity_workflow_request(request: IdentityWorkflowRequest) -> None:
         promotion_contaminated_profile_cost=(
             request.promotion_contaminated_profile_cost
         ),
+        offline_cached_clips=request.offline_cached_clips,
     )
 
 

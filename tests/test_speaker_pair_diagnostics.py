@@ -539,6 +539,16 @@ class SpeakerPairDiagnosticTests(unittest.TestCase):
                 span=span,
             )
 
+    def test_remembering_an_unreachable_archive_source_is_skipped_and_misses_still_fail_closed(self):
+        source = self.root / "unreachable.wav"
+        source.symlink_to(self.root / "offline-archive" / "source.wav")
+        cache = AudioSpanCache(self.root / "remember-cache")
+        cache.remember_verified_source(source, "a" * 64)   # must not raise on a broken archive link
+        span = select_diagnostic_spans(self.a, count=3)[0]
+        with self.assertRaises(ArchivedMediaUnavailableError):
+            cache.prepare(observation=self.a, source_audio_path=source, span=span,
+                          expected_source_audio_sha256="a" * 64)
+
     def test_frame_activity_detects_a_clip_that_is_mostly_silent(self):
         path = self.root / "mostly-silent.wav"
         with wave.open(str(path), "wb") as destination:

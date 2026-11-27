@@ -146,6 +146,7 @@ GROUP_COMMANDS = {
         "pastor-fit",
         "benchmark-explainer",
         "church-fit",
+        "eligibility",
         "pastor-report",
         "dossier",
     },
