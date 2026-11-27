@@ -133,5 +133,27 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(runner.select(fit, top=2, min_sermons=5, profile_keys=None, excluded={'p1'}), ['p3', 'p6'])
 
 
+class ExportTests(unittest.TestCase):
+    def test_copies_the_indexed_dossiers_in_rank_order_under_descriptive_names(self):
+        from pastor_transcript_extractor.dossier import export
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'dossier'
+            run = root / 'church-v1'
+            for key, name, rank in (('65', 'Jonathan Michael (profile 65)', 2), ('93', 'Mark Waters (profile 93)', 3)):
+                (run / f'profile-{key}').mkdir(parents=True)
+                (run / f'profile-{key}' / 'DOSSIER.md').write_text(f'# {name}\n')
+                (run / f'profile-{key}' / 'dossier.json').write_text(json.dumps(
+                    dict(name=name, concerns='church-v1', fit=dict(rank=rank))))
+            (run / 'profile-1').mkdir()   # an older run's dossier, not in INDEX.md
+            (run / 'INDEX.md').write_text('| 2 | x | [DOSSIER.md](profile-65/DOSSIER.md) |\n'
+                                          '| 3 | y | [DOSSIER.md](profile-93/DOSSIER.md) |\n')
+            written = export.export(root, dict(version='church-v1', church='Peachtree Hills: Newnan'),
+                                    Path(tmp) / 'out')
+            self.assertEqual([p.name for p in written],
+                             ['01 Jonathan Michael - Peachtree Hills- Newnan dossier (fit rank 2).md',
+                              '02 Mark Waters - Peachtree Hills- Newnan dossier (fit rank 3).md'])
+            self.assertEqual(written[0].read_text(), '# Jonathan Michael (profile 65)\n')
+
+
 if __name__ == '__main__':
     unittest.main()

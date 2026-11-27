@@ -37,3 +37,21 @@ def dossier(base_dir: Path = typer.Option(..., '--base-dir', help='Application b
     except ERRORS as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(json.dumps(result, indent=2, default=str))
+
+
+@analysis_app.command('dossier-export')
+def dossier_export(base_dir: Path = typer.Option(..., '--base-dir', help='Application base directory.'),
+                   concerns: Path = typer.Option(..., '--concerns', exists=True, dir_okay=False,
+                                                 help="The church's concerns JSON whose latest dossier run to export."),
+                   output: Path = typer.Option(..., '--output', file_okay=False,
+                                               help='Folder to copy the dossiers into (created if missing).')):
+    """Free: copy the latest dossier run's DOSSIER.md files to a folder under descriptive names, in rank order."""
+    from ...benchmark_explainer import runner as explainer
+    from ...bound_claims.common import read_json
+    from ...dossier import export
+    try:
+        written = export.export(explainer._paths(base_dir)[1] / 'dossier', read_json(concerns), output)
+    except ERRORS as error:
+        raise typer.BadParameter(str(error)) from error
+    for path in written:
+        typer.echo(f'Written: {path}')
