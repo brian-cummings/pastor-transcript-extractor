@@ -15,6 +15,7 @@ from pastor_transcript_extractor.speaker_profile_discovery import (
     TRANSCRIPT_GROUNDED_SPAN_SELECTION_VERSION,
 )
 from pastor_transcript_extractor.speaker_shadow_association import (
+    is_reusable_shadow_association,
     ProfileAssociationReadiness,
     ShadowPolicySpec,
     ShadowExemplar,
@@ -166,7 +167,7 @@ class AssociationEvaluator:
             candidate_fingerprint=candidate.input_fingerprint,
             input_fingerprint=input_fingerprint,
         )
-        if reusable is not None:
+        if reusable is not None and is_reusable_shadow_association(reusable[1]):
             return AssociationEvaluationResult(reusable[1], reusable[0])
         saved_comparisons, saved_path = self._saved_name_conflict_comparisons(
             candidate, candidate_audio_sha256, profiles, span_selection, routing_payload,

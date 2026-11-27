@@ -1404,14 +1404,32 @@ def write_shadow_association(
     )
     encoded = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if destination.exists():
-        if destination.read_text(encoding="utf-8") != encoded:
+        existing = destination.read_text(encoding="utf-8")
+        if existing == encoded:
+            return destination
+        if not _is_technical_failure(existing):
             raise ValueError(
                 f"shadow association fingerprint collision: {destination}"
             )
-        return destination
+        # A technical failure (for example archived audio offline) is not an answer: the retry replaces it, and
+        # the failed report is kept beside it for the record.
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        destination.rename(destination.with_name(f"{destination.stem}.failed-{stamp}.json.bak"))
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(encoded, encoding="utf-8")
     return destination
+
+
+def _is_technical_failure(encoded: str) -> bool:
+    try:
+        return json.loads(encoded).get("outcome") == "analysis_failed"
+    except (ValueError, AttributeError):
+        return False
+
+
+def is_reusable_shadow_association(payload: Mapping[str, Any]) -> bool:
+    """A saved technical failure is retried, never reused as the answer for unchanged inputs."""
+    return payload.get("outcome") != "analysis_failed"
 
 
 def write_shadow_association_admission(
