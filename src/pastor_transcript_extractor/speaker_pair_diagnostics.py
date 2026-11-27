@@ -194,6 +194,9 @@ class AudioSpanCache:
         self.ffmpeg = ffmpeg
         self._source_hashes: dict[tuple[str, int, int], str] = {}
         self._observation_source_hashes: dict[str, str] = {}
+        # Offline cached-clip mode: verified checksums of sources that cannot be reached, by path, so callers that do
+        # not pass `expected_source_audio_sha256` still look clips up under the authoritative checksum.
+        self._unreachable_source_hashes: dict[str, str] = {}
         self._span_manifest_index: dict[
             tuple[str, str, str, float, float, str | None],
             tuple[Path, dict[str, Any]],
@@ -218,8 +221,10 @@ class AudioSpanCache:
         try:
             file_stat = source_audio_path.stat()
         except OSError:
-            # Offline cached-clip mode: the source is an unreachable archive link. Nothing is remembered, so a clip
-            # that is not cached still goes through `_source_audio_sha256`, which fails closed.
+            # Offline cached-clip mode: the source is an unreachable archive link. Only the lookup checksum is kept;
+            # a clip that is not cached still goes through `_source_audio_sha256`, which fails closed.
+            with self._lock:
+                self._unreachable_source_hashes[str(source_audio_path)] = content_sha256
             return
         key = (
             str(source_audio_path.expanduser().resolve()),
@@ -238,6 +243,9 @@ class AudioSpanCache:
         expected_source_audio_sha256: str | None = None,
         generation_policy_version: str | None = None,
     ) -> CachedSpan:
+        if expected_source_audio_sha256 is None:
+            with self._lock:
+                expected_source_audio_sha256 = self._unreachable_source_hashes.get(str(source_audio_path))
         cached = self._find_cached_span(
             observation=observation,
             source_audio_path=source_audio_path,
