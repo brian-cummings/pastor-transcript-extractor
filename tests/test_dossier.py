@@ -147,17 +147,18 @@ class ReadableTests(unittest.TestCase):
         fit = self._fit()
         table = {p: {'T:jesus_person_work': dict(value=0.1 * i)} for i, p in enumerate(fit['ranked'], 1)}
         concerns = dict(church='Test Church', importance_weights=dict(high=2, medium=1), concerns=[
-            dict(id='W1', kind='want', name='Christ-centered', importance='high', floor=True),
             dict(id='W2', kind='want', name='Service', importance='medium'),
+            dict(id='W1', kind='want', name='Christ-centered', importance='high', floor=True),
             dict(id='A1', kind='avoid', name='Partisan preaching', importance='high', **{'for': ['P:advocative']})])
-        for pastor, expect in (('p1', ['Overall fit: 1 of 5.', 'Among the strongest', 'required: ✅ met', 'counts double',
+        for pastor, expect in (('p1', ['Overall fit: 1 of 5.', 'Among the strongest', '**Christ-centered** ✱✅ (counts double)', 'counts double',
                                        'Not measured', 'none found in his 6 sermons', '1 of 5 preachers fall short']),
-                               ('p5', ['required: ❌ below average', 'listed after every preacher', '⚠️ Flagged for review'])):
+                               ('p5', ['✱❌', 'listed after every preacher', '⚠️ Flagged for review'])):
             d = dict(fit=fit['pastors'][pastor], concerns_list=concerns['concerns'],
                      context=readable.context(pastor, fit, table, ['T:jesus_person_work']))
             text = '\n'.join(runner.fit_section(d, concerns))
             for phrase in expect:
                 self.assertIn(phrase, text)
+            self.assertLess(text.index('**Christ-centered**'), text.index('**Service**'))   # high weight first
             self.assertNotIn('+0.', text)                                    # no raw z or want-fit numbers
         self.assertEqual(readable.context('p5', fit, table, ['T:jesus_person_work'])['traits']['T:jesus_person_work']['lower'], 4)
 

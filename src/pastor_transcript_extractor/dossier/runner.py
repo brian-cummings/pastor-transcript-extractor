@@ -370,14 +370,12 @@ def fit_section(d: Mapping, concerns: Mapping) -> list[str]:
     # One short block per concern, not a table: Google Docs cannot break lines inside an imported table cell, and a
     # five-column table with bars runs off the page.
     lines += ['', "**The church's wants, one by one:**", '']
-    for c in wants:
+    # Most important first (the church's own order within a weight); a required concern is marked, not given a column.
+    for c in sorted(wants, key=lambda c: -weights.get(c['importance'], 0)):
         w, spot = fit['wants'][c['id']], ctx['wants'].get(c['id'])
         weight = readable.weight_words(weights[c['importance']]) if c['importance'] in weights else c['importance']
-        needed = ''
-        if c.get('floor'):
-            needed = (' · required: ❌ below average' if c['id'] in (fit.get('below_floor') or [])
-                      else ' · required: ✅ met')
-        lines.append(f"**{c['name']}** ({weight}{needed})")
+        mark = (' ✱❌' if c['id'] in (fit.get('below_floor') or []) else ' ✱✅') if c.get('floor') else ''
+        lines.append(f"**{c['name']}**{mark} ({weight})")
         if spot is None:
             lines.append('- Not measured')
         else:
@@ -385,8 +383,8 @@ def fit_section(d: Mapping, concerns: Mapping) -> list[str]:
             lines.append(f"- `{readable.bar(spot)}` {colour} {word}: {readable.rank_words(spot)} preachers")
         lines += [f"- Above the typical preacher in {w['breadth']['on_want_side']} of his {w['breadth']['sermons']} sermons", '']
     if required:
-        lines += [f"*Required* means the church asked that a candidate be at least average (the middle preacher) on "
-                      f"this. {ctx['below_floor']} of {ctx['ranked']} preachers fall short on at least one required "
+        lines += [f"✱ *Required:* the church asked that a candidate be at least average (the middle preacher) on "
+                      f"this; ✅ met, ❌ below average. {ctx['below_floor']} of {ctx['ranked']} preachers fall short on at least one required "
                       'concern; they are listed after everyone who meets them, not removed.']
     avoids = [c for c in concerns['concerns'] if c['kind'] == 'avoid' and c['id'] in fit['avoids']]
     if avoids:
