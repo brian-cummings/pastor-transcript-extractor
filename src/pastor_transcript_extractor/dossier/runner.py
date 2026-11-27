@@ -291,12 +291,14 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
     ctx = d['context']
     traits = ctx['traits']
     lines += readable.how_to_read(ctx)
-    lines += ['| Measure | His | Typical preacher | Compared with the others |', '| --- | --- | --- | --- |']
+    # One short item per cell so nothing wraps in Google Docs.
+    lines += ['| Measure | His | Typical | Place | Compared with the others |', '| --- | --- | --- | --- | --- |']
     for m in d['measures']:
         t = traits.get(m['name'])
-        compared = (f"`{readable.bar(t)}` {readable.band(t)[2]} ({readable.rank_words(t)})" if t else '—')
+        place = f"`{readable.bar(t)}`" if t else '—'
+        compared = f"{readable.band(t)[2]} ({t['lower']} of {t['others']} lower)" if t else '—'
         lines.append(f"| {readable.label(m['name'])} | {readable.value_text(m['name'], t['value']) if t else 'n/a'} | "
-                     f"{readable.value_text(m['name'], t['median']) if t else 'n/a'} | {compared} |")
+                     f"{readable.value_text(m['name'], t['median']) if t else 'n/a'} | {place} | {compared} |")
     lines.append('')
     explained = [r for r in d['report']['explained'] if r['dimension'] in traits]
     if explained:
@@ -365,24 +367,25 @@ def fit_section(d: Mapping, concerns: Mapping) -> list[str]:
         names = ', '.join(c['name'] for c in required if c['id'] in fit['below_floor'])
         lines.append(f"\n❌ **Below average on a required concern ({names}),** so he is listed after every preacher "
                      'who meets the requirements, whatever his other scores.')
-    lines += ['', f"| What the church wants | Weight | Required? | Compared with the other preachers | "
-                  f"His sermons above the typical preacher |", '| --- | --- | --- | --- | --- |']
+    # One short block per concern, not a table: Google Docs cannot break lines inside an imported table cell, and a
+    # five-column table with bars runs off the page.
+    lines += ['', "**The church's wants, one by one:**", '']
     for c in wants:
         w, spot = fit['wants'][c['id']], ctx['wants'].get(c['id'])
+        weight = readable.weight_words(weights[c['importance']]) if c['importance'] in weights else c['importance']
+        needed = ''
+        if c.get('floor'):
+            needed = (' · required: ❌ below average' if c['id'] in (fit.get('below_floor') or [])
+                      else ' · required: ✅ met')
+        lines.append(f"**{c['name']}** ({weight}{needed})")
         if spot is None:
-            compared = 'Not measured'
+            lines.append('- Not measured')
         else:
             word, colour, _ = readable.band(spot)
-            compared = f"{colour} {word} `{readable.bar(spot)}` {readable.rank_words(spot)}"
-        if c.get('floor'):
-            needed = 'Yes ❌ below average' if c['id'] in (fit.get('below_floor') or []) else 'Yes ✅ met'
-        else:
-            needed = '—'
-        weight = readable.weight_words(weights[c['importance']]) if c['importance'] in weights else c['importance']
-        lines.append(f"| {c['name']} | {weight} | {needed} | {compared} | "
-                     f"{w['breadth']['on_want_side']} of {w['breadth']['sermons']} |")
+            lines.append(f"- `{readable.bar(spot)}` {colour} {word}: {readable.rank_words(spot)} preachers")
+        lines += [f"- Above the typical preacher in {w['breadth']['on_want_side']} of his {w['breadth']['sermons']} sermons", '']
     if required:
-        lines += ['', f"*Required* means the church asked that a candidate be at least average (the middle preacher) on "
+        lines += [f"*Required* means the church asked that a candidate be at least average (the middle preacher) on "
                       f"this. {ctx['below_floor']} of {ctx['ranked']} preachers fall short on at least one required "
                       'concern; they are listed after everyone who meets them, not removed.']
     avoids = [c for c in concerns['concerns'] if c['kind'] == 'avoid' and c['id'] in fit['avoids']]

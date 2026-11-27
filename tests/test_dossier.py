@@ -150,9 +150,9 @@ class ReadableTests(unittest.TestCase):
             dict(id='W1', kind='want', name='Christ-centered', importance='high', floor=True),
             dict(id='W2', kind='want', name='Service', importance='medium'),
             dict(id='A1', kind='avoid', name='Partisan preaching', importance='high', **{'for': ['P:advocative']})])
-        for pastor, expect in (('p1', ['Overall fit: 1 of 5.', 'Among the strongest', 'Yes ✅ met', 'counts double',
+        for pastor, expect in (('p1', ['Overall fit: 1 of 5.', 'Among the strongest', 'required: ✅ met', 'counts double',
                                        'Not measured', 'none found in his 6 sermons', '1 of 5 preachers fall short']),
-                               ('p5', ['Yes ❌ below average', 'listed after every preacher', '⚠️ Flagged for review'])):
+                               ('p5', ['required: ❌ below average', 'listed after every preacher', '⚠️ Flagged for review'])):
             d = dict(fit=fit['pastors'][pastor], concerns_list=concerns['concerns'],
                      context=readable.context(pastor, fit, table, ['T:jesus_person_work']))
             text = '\n'.join(runner.fit_section(d, concerns))
