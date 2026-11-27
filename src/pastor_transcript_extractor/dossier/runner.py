@@ -4,17 +4,17 @@ with COMPARISON.md beside the reference summaries)."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import threading
 from decimal import Decimal
 import json
 import re
 from pathlib import Path
-from typing import Callable, Mapping, Sequence
+from typing import Callable, Collection, Mapping, Sequence
 
 from ..benchmark_explainer import data, render as explainer_render, runner as explainer, values
 from ..bound_claims.common import ensure_outside_repository, read_json, watch_url, write_json
-from ..church_fit import reading
+from ..church_fit import eligibility, reading
 from ..deepinfra_transport import deepinfra_workers
 from ..pastor_report import assemble
 from . import (NOTES_POLICY, PROFILE_POLICY, SUMMARY_POLICY, VERSION, Caller, check_profile, expected_usd,
@@ -41,14 +41,17 @@ def reference_summaries(markdown_path: Path) -> dict[str, dict]:
     return found
 
 
-def select(fit: Mapping, *, top: int, min_sermons: int, profile_keys: Sequence[str] | None) -> list[str]:
+def select(fit: Mapping, *, top: int, min_sermons: int, profile_keys: Sequence[str] | None,
+           excluded: Collection[str] = ()) -> list[str]:
+    """Named profiles as given; otherwise the top eligible pastors (`excluded`: ineligible for this church)
+    meeting every floor with enough sermons."""
     if profile_keys:
         missing = [p for p in profile_keys if p not in fit['pastors']]
         if missing:
             raise ValueError(f'Not in the church-fit reading (fewer than 3 sermons or unscored): {missing}')
         return list(profile_keys)
     pastors = fit['pastors']
-    return [p for p in fit['ranked'] if p.startswith('p') and pastors[p]['sermons'] >= min_sermons
+    return [p for p in fit['ranked'] if p.startswith('p') and p not in excluded and pastors[p]['sermons'] >= min_sermons
             and not pastors[p].get('below_floor')][:top]
 
 
@@ -107,7 +110,9 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
     keys = [p['pastor'] for p in data.canonical_pool(database, [dict(pastor=data.pool_key(i)) for i in profile_ids])]
     if compare is not None and len(keys) != 1:
         raise ValueError('--compare needs exactly one --profile-id (the pastor the reference document describes)')
-    chosen = select(fit, top=top, min_sermons=min_sermons, profile_keys=keys or None)
+    book = eligibility.path_for(out.parent, eligibility.church_slug(concerns['version']))
+    excluded = eligibility.ineligible(eligibility.load(book), date.today(), fit['ranked'])
+    chosen = select(fit, top=top, min_sermons=min_sermons, profile_keys=keys or None, excluded=excluded)
     reference = reference_summaries(compare) if compare is not None else None
     names = data.pastor_names(database, chosen)
     pool = sorted({s['pastor'] for s in sermons if s['pastor'].startswith('p')})

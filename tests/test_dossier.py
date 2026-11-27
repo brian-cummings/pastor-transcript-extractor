@@ -125,5 +125,13 @@ class RunTests(unittest.TestCase):
             self.assertNotIn('Matches the sermons', text)                    # measure notes are internal only
 
 
+class SelectionTests(unittest.TestCase):
+    def test_ineligible_benchmark_floor_and_thin_pastors_are_skipped(self):
+        fit = dict(ranked=['p1', 'b2', 'p3', 'p4', 'p5', 'p6'], pastors={
+            'p1': dict(sermons=8), 'b2': dict(sermons=9), 'p3': dict(sermons=8), 'p4': dict(sermons=2),
+            'p5': dict(sermons=6, below_floor=['W1']), 'p6': dict(sermons=5)})
+        self.assertEqual(runner.select(fit, top=2, min_sermons=5, profile_keys=None, excluded={'p1'}), ['p3', 'p6'])
+
+
 if __name__ == '__main__':
     unittest.main()
