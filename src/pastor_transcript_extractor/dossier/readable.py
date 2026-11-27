@@ -94,8 +94,18 @@ def bar(spot: Mapping) -> str:
     return '█' * filled + '░' * (BAR_CELLS - filled)
 
 
+def percent(spot: Mapping) -> int:
+    """The share of the other preachers he is strictly higher than, as a whole percent."""
+    return round(100 * spot['lower'] / spot['others'])
+
+
 def rank_words(spot: Mapping) -> str:
-    return f"higher than {spot['lower']} of {spot['others']}"
+    """'higher than 77% of preachers'; the ends are said plainly rather than as 100% or 0%."""
+    if spot['lower'] == spot['others']:
+        return 'the highest of all preachers'
+    if spot['higher'] == spot['others']:
+        return 'the lowest of all preachers'
+    return f'higher than {percent(spot)}% of preachers'
 
 
 def share_words(name: str, his: float | None, typical: float | None) -> str:

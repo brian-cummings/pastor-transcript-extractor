@@ -116,7 +116,7 @@ class RunTests(unittest.TestCase):
             self.assertIn('did not match the transcript: 2', notes)          # one invented quote per sermon dropped
             self.assertNotIn('Ideology label', text)                         # pipeline checks stay out of the dossier
             self.assertIn('Measurement talk in reviewer-facing text', notes)  # a leaked score is flagged
-            self.assertIn('**Overall fit: 1 of 1.**', text)
+            self.assertIn('**Overall fit:** not ranked.', text)
             self.assertIn('Not measurable in sermons: Administration', text)
             self.assertIn('# Across His Sermons', text)
             self.assertIn('| Secret rapture? | He rejects it. | 2 (one sermon) |', text)
@@ -141,6 +141,8 @@ class ReadableTests(unittest.TestCase):
         top = readable.place(9, [1, 2, 3])
         self.assertEqual((readable.bar(top), readable.band(top)[0]), ('█' * 10, 'Among the strongest'))
         self.assertEqual(readable.bar(readable.place(0, [1, 2])), '░' * 10)
+        self.assertEqual(readable.rank_words(readable.place(5, [1, 2, 9, 9])), 'higher than 50% of preachers')
+        self.assertEqual(readable.rank_words(readable.place(0, [1, 2])), 'the lowest of all preachers')
         self.assertIsNone(readable.place(None, [1]))
 
     def test_fit_section_speaks_plainly_and_hides_raw_scores(self):
@@ -150,8 +152,8 @@ class ReadableTests(unittest.TestCase):
             dict(id='W2', kind='want', name='Service', importance='medium'),
             dict(id='W1', kind='want', name='Christ-centered', importance='high', floor=True),
             dict(id='A1', kind='avoid', name='Partisan preaching', importance='high', **{'for': ['P:advocative']})])
-        for pastor, expect in (('p1', ['Overall fit: 1 of 5.', 'Among the strongest', '**Christ-centered** ✱✅ (counts double)', 'counts double',
-                                       'Not measured', 'none found in his 6 sermons', '1 of 5 preachers fall short']),
+        for pastor, expect in (('p1', ['**Overall fit: 🟩 Among the strongest** `██████████` ranked first of the 5 preachers scored', 'the highest of all preachers', 'Among the strongest', '**Christ-centered** ✱✅ (counts double)', 'counts double',
+                                       'Not measured', 'none found in his 6 sermons', '20% of preachers scored fall short']),
                                ('p5', ['✱❌', 'listed after every preacher', '⚠️ Flagged for review'])):
             d = dict(fit=fit['pastors'][pastor], concerns_list=concerns['concerns'],
                      context=readable.context(pastor, fit, table, ['T:jesus_person_work']))
@@ -188,8 +190,8 @@ class ExportTests(unittest.TestCase):
             written = export.export(root, dict(version='church-v1', church='Peachtree Hills: Newnan'),
                                     Path(tmp) / 'out')
             self.assertEqual([p.name for p in written],
-                             ['01 Jonathan Michael - Peachtree Hills- Newnan dossier (fit rank 2).md',
-                              '02 Mark Waters - Peachtree Hills- Newnan dossier (fit rank 3).md'])
+                             ['01 Jonathan Michael - Peachtree Hills- Newnan dossier.md',
+                              '02 Mark Waters - Peachtree Hills- Newnan dossier.md'])
             self.assertEqual(written[0].read_text(), '# Jonathan Michael (profile 65)\n')
 
 

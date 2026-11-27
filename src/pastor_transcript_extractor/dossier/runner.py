@@ -296,7 +296,7 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
     for m in d['measures']:
         t = traits.get(m['name'])
         place = f"`{readable.bar(t)}`" if t else '—'
-        compared = f"{readable.band(t)[2]} ({t['lower']} of {t['others']} lower)" if t else '—'
+        compared = readable.rank_words(t) if t else '—'
         lines.append(f"| {readable.label(m['name'])} | {readable.value_text(m['name'], t['value']) if t else 'n/a'} | "
                      f"{readable.value_text(m['name'], t['median']) if t else 'n/a'} | {place} | {compared} |")
     lines.append('')
@@ -357,11 +357,15 @@ def fit_section(d: Mapping, concerns: Mapping) -> list[str]:
     weights = concerns.get('importance_weights', {})
     lines = [f'# Fit for {church} (computed)', '', f"*Bars as above: his place among the other {ctx['ranked'] - 1} preachers.*", '']
     overall = ctx['overall']
-    headline = f"**Overall fit: {fit['rank']} of {ctx['ranked']}.**"
+    # A percentage, not 'N of M': the rank counts benchmarks, ineligible and thin preachers the dossier set skips,
+    # so '11 of 101' read oddly beside dossier #5.
+    headline = '**Overall fit:** not ranked.'
     if overall.get('others'):
         word, colour, _ = readable.band(overall)
-        headline += (f" {colour} {word} · `{readable.bar(overall)}` ranked above {overall['lower']} of "
-                     f"{overall['others']} on the church's wants combined" + (' (high-importance wants count double).' if set(weights.values()) == {1, 2} else '.'))
+        headline = (f"**Overall fit: {colour} {word}** `{readable.bar(overall)}` "
+                    + ('ranked first' if overall['lower'] == overall['others'] else f"ranked above {readable.percent(overall)}%")
+                    + f" of the {ctx['ranked']} preachers scored, on the church's wants combined"
+                    + (' (high-importance wants count double).' if set(weights.values()) == {1, 2} else '.'))
     lines.append(headline)
     if fit.get('below_floor'):
         names = ', '.join(c['name'] for c in required if c['id'] in fit['below_floor'])
@@ -380,11 +384,11 @@ def fit_section(d: Mapping, concerns: Mapping) -> list[str]:
             lines.append('- Not measured')
         else:
             word, colour, _ = readable.band(spot)
-            lines.append(f"- `{readable.bar(spot)}` {colour} {word}: {readable.rank_words(spot)} preachers")
+            lines.append(f"- `{readable.bar(spot)}` {colour} {word}: {readable.rank_words(spot)}")
         lines += [f"- Above the typical preacher in {w['breadth']['on_want_side']} of his {w['breadth']['sermons']} sermons", '']
     if required:
         lines += [f"✱ *Required:* the church asked that a candidate be at least average (the middle preacher) on "
-                      f"this; ✅ met, ❌ below average. {ctx['below_floor']} of {ctx['ranked']} preachers fall short on at least one required "
+                      f"this; ✅ met, ❌ below average. {round(100 * ctx['below_floor'] / ctx['ranked'])}% of preachers scored fall short on at least one required "
                       'concern; they are listed after everyone who meets them, not removed.']
     avoids = [c for c in concerns['concerns'] if c['kind'] == 'avoid' and c['id'] in fit['avoids']]
     if avoids:

@@ -20,7 +20,7 @@ def _safe(text: str) -> str:
 
 def file_name(position: int, name: str, rank: int, church: str) -> str:
     person = re.sub(r'\s*\(profile \d+\)$', '', name)
-    return _safe(f'{position:02d} {person} - {church} dossier (fit rank {rank}).md')
+    return _safe(f'{position:02d} {person} - {church} dossier.md')   # the number gives the order; a rank here misled
 
 
 def export(dossier_root: Path, concerns: dict, output: Path) -> list[Path]:
