@@ -10,6 +10,7 @@ from typing import Mapping, Sequence
 from ..benchmark_explainer import free, render as explainer_render
 
 BAR_CELLS = 10
+FILLED, EMPTY = '🟩', '⬜'      # emoji keep their colour in Google Docs; block characters in code spans did not
 # (lowest place that earns the band, words for a church want, colour, words for a neutral trait)
 BANDS = ((0.90, 'Among the strongest', '🟩', 'Much higher than most'),
          (0.75, 'Strong', '🟢', 'Higher than most'),
@@ -91,7 +92,7 @@ def band(spot: Mapping) -> tuple[str, str, str]:
 
 def bar(spot: Mapping) -> str:
     filled = round(spot['place'] * BAR_CELLS)
-    return '█' * filled + '░' * (BAR_CELLS - filled)
+    return FILLED * filled + EMPTY * (BAR_CELLS - filled)
 
 
 def percent(spot: Mapping) -> int:
@@ -148,6 +149,8 @@ def how_to_read(ctx: Mapping) -> list[str]:
     n = ctx['ranked'] - 1
     return ['> **How to read these numbers.** Each preacher is compared with the other '
             f'{n} preachers in our collection who have at least 3 analyzed sermons. The bar shows his place among them:  ',
-            '> `██████████` higher than all of them · `█████░░░░░` in the middle · `░░░░░░░░░░` lower than all of them.  ',
+            f'> {FILLED * BAR_CELLS} higher than all of them  ',
+            f'> {FILLED * 5 + EMPTY * 5} in the middle  ',
+            f'> {EMPTY * BAR_CELLS} lower than all of them  ',
             '> The numbers come from counting what each passage of his sermons is about and does, '
             'not from the AI writer.', '']

@@ -295,7 +295,7 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
     lines += ['| Measure | His | Typical | Place | Compared with the others |', '| --- | --- | --- | --- | --- |']
     for m in d['measures']:
         t = traits.get(m['name'])
-        place = f"`{readable.bar(t)}`" if t else '—'
+        place = readable.bar(t) if t else '—'
         compared = readable.rank_words(t) if t else '—'
         lines.append(f"| {readable.label(m['name'])} | {readable.value_text(m['name'], t['value']) if t else 'n/a'} | "
                      f"{readable.value_text(m['name'], t['median']) if t else 'n/a'} | {place} | {compared} |")
@@ -311,7 +311,7 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
             lines += [f'*{heading}:*', '']
             for r in sorted(chosen, key=lambda r: -abs(traits[r['dimension']]['place'] - 0.5)):
                 t = traits[r['dimension']]
-                lines.append(f"- `{readable.bar(t)}` **{readable.label(r['dimension'])}**: "
+                lines.append(f"- {readable.bar(t)} **{readable.label(r['dimension'])}**: "
                              f"{readable.share_words(r['dimension'], t['value'], t['median'])}; {readable.rank_words(t)}")
             lines.append('')
     def cite(item):
@@ -362,7 +362,7 @@ def fit_section(d: Mapping, concerns: Mapping) -> list[str]:
     headline = '**Overall fit:** not ranked.'
     if overall.get('others'):
         word, colour, _ = readable.band(overall)
-        headline = (f"**Overall fit: {colour} {word}** `{readable.bar(overall)}` "
+        headline = (f"**Overall fit: {word}** {readable.bar(overall)} "
                     + ('ranked first' if overall['lower'] == overall['others'] else f"ranked above {readable.percent(overall)}%")
                     + f" of the {ctx['ranked']} preachers scored, on the church's wants combined"
                     + (' (high-importance wants count double).' if set(weights.values()) == {1, 2} else '.'))
@@ -384,7 +384,7 @@ def fit_section(d: Mapping, concerns: Mapping) -> list[str]:
             lines.append('- Not measured')
         else:
             word, colour, _ = readable.band(spot)
-            lines.append(f"- `{readable.bar(spot)}` {colour} {word}: {readable.rank_words(spot)}")
+            lines.append(f"- {readable.bar(spot)} {word}: {readable.rank_words(spot)}")
         lines += [f"- Above the typical preacher in {w['breadth']['on_want_side']} of his {w['breadth']['sermons']} sermons", '']
     if required:
         lines += [f"✱ *Required:* the church asked that a candidate be at least average (the middle preacher) on "
