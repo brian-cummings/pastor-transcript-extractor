@@ -21,7 +21,7 @@ def run(base_dir: Path, concerns_path: Path) -> Path:
                          'first (Christian nationalism: nationalism-probe, nationalism-add, nationalism-decide --accept)')
     result = reading(concerns, sermons, scored, measured, table)
     book_path = eligibility.path_for(out.parent, eligibility.church_slug(concerns['version']))
-    left_out = eligibility.ineligible(eligibility.load(book_path), date.today())
+    left_out = eligibility.ineligible(eligibility.load(book_path), date.today(), result['ranked'])
     target = ensure_outside_repository(out.parent / 'church-fit' / concerns['version'])
     target.mkdir(parents=True, exist_ok=True)
     names = data.pastor_names(database, sorted(result['pastors']))
@@ -50,7 +50,7 @@ def _markdown(result, concerns, names, details, left_out=None) -> str:
              '| Rank | Pastor | Sermons | Want fit | ' + ' | '.join(c['id'] for c in wants) + ' | Avoid review |',
              '| --- | --- | --- | --- | ' + ' | '.join('---' for _ in wants) + ' | --- |']
     eligible = [p for p in result['ranked'] if p not in left_out]
-    shown = eligible[:TOP] + [p for p in eligible if p.startswith('b') and p not in eligible[:TOP]]
+    shown = eligible[:TOP] + [p for p in result['ranked'] if eligibility.is_benchmark(p)]   # benchmarks: references
     for pastor in shown:
         row = pastors[pastor]
         cells = []
@@ -59,14 +59,17 @@ def _markdown(result, concerns, names, details, left_out=None) -> str:
             cells.append('—' if w['score'] is None else f"{w['score']:+.1f} ({w['breadth']['on_want_side']}/{w['breadth']['sermons']})")
         flagged = [a for a, m in row['avoids'].items() if m['review']]
         floor_note = f" (below floor: {', '.join(row['below_floor'])})" if row.get('below_floor') else ''
-        lines.append(f"| {row['rank']} | {names[pastor]}{floor_note} | {row['sermons']} | {row['want_fit']:+.2f} | "
+        reference = ' (benchmark, reference only)' if eligibility.is_benchmark(pastor) else ''
+        lines.append(f"| {row['rank']} | {names[pastor]}{reference}{floor_note} | {row['sermons']} | {row['want_fit']:+.2f} | "
                      + ' | '.join(cells) + f" | {', '.join(flagged) or '—'} |")
     lines += ['', 'Cells: concern score (sermons on the want side / sermons).', '']
-    if left_out:
-        lines += [f'Rank is the place in the full ranking; {len(left_out)} pastors not eligible for this church are '
-                  'left out of the list above:', '']
-        for pastor in sorted(left_out, key=lambda p: pastors[p]['rank'] if p in pastors else 10**6):
-            e = left_out[pastor]
+    removed = {p: e for p, e in left_out.items() if e.get('rule') != 'benchmark'}
+    if removed:
+        lines += [f'Rank is the place in the full ranking; {len(removed)} pastors not eligible for this church are '
+                  'left out of the list above (benchmark pastors are never candidates and appear only as references):',
+                  '']
+        for pastor in sorted(removed, key=lambda p: pastors[p]['rank'] if p in pastors else 10**6):
+            e = removed[pastor]
             when = 'permanently' if e['kind'] == eligibility.PERMANENT else f"until {e['until']}"
             rank = f"#{pastors[pastor]['rank']}" if pastor in pastors else 'not ranked'
             lines.append(f"- {names.get(pastor, pastor)} ({rank}): {when}. {e['reason']}")
@@ -127,7 +130,7 @@ def eligibility_prompt(base_dir: Path, concerns_path: Path, *, top: int = 15, fr
     `from_risk`: instead, the pastors the latest refresh-risk listed (at risk, or not settled by refreshing), so
     ineligible ones can be dropped before paying to refresh them."""
     concerns, out, database, sermons, result, church, book_path = _ranked(base_dir, concerns_path)
-    left_out = eligibility.ineligible(eligibility.load(book_path), date.today())
+    left_out = eligibility.ineligible(eligibility.load(book_path), date.today(), result['ranked'])
     if from_risk:
         from ..benchmark_explainer import EXPERIMENT
         from ..benchmark_explainer.refresh import REFRESH_DIR

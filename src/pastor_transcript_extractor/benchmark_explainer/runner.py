@@ -724,8 +724,9 @@ def refresh_risk(base_dir: Path, *, concerns_path: Path, top_n: int = 10, buffer
             if s['video_id'] in unresolved_ids:
                 unresolved[s['pastor']] = unresolved.get(s['pastor'], 0) + 1
     book = eligibility.path_for(out.parent, eligibility.church_slug(concerns['version']))
-    excluded = eligibility.ineligible(eligibility.load(book), date.today())
-    result = refresh.at_risk(reading(concerns, sermons, scored, measured, table)['pastors'], legacy, top_n=top_n,
+    pastors = reading(concerns, sermons, scored, measured, table)['pastors']
+    excluded = eligibility.ineligible(eligibility.load(book), date.today(), pastors)
+    result = refresh.at_risk(pastors, legacy, top_n=top_n,
                              fit_bound=fit_bound, floor_bound=floor_bound, unresolved=unresolved,
                              excluded=excluded)
     names = data.pastor_names(database, [r['pastor'] for r in result['at_risk'] + result['unresolved']])
@@ -742,7 +743,8 @@ def refresh_risk(base_dir: Path, *, concerns_path: Path, top_n: int = 10, buffer
              f"Only a rise can carry a profile into the top {top_n}. Largest rise across {seen['profiles_observed']} "
              f"refreshed profiles: want fit {seen['max_fit_rise']:+.2f}, floor concerns ({', '.join(floor_ids)}) "
              f"{seen['max_floor_rise']:+.2f}; x {buffer:g} = **{fit_bound:.2f}** and **{floor_bound:.2f}**.", '',
-             f"Cutoff (want fit of the #{top_n} eligible pastor; {len(excluded)} ineligible for this church are skipped): "
+             f"Cutoff (want fit of the #{top_n} eligible pastor; {len(excluded)} ineligible for this church, benchmark "
+             f"pastors included, are skipped): "
              f"{result['cutoff_want_fit']:+.2f}. A profile with local-LLM sermons is at "
              f"risk if its want fit is within {fit_bound:.2f} of the cutoff and each floor it misses is within "
              f"{floor_bound:.2f} of typical.", '',

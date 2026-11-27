@@ -15,6 +15,13 @@ class EligibilityTests(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def test_benchmark_pastors_are_always_ineligible(self):
+        book = dict(entries={'p5': dict(kind='permanent', reason='x')})
+        out = eligibility.ineligible(book, date(2026, 11, 26), ['p1', 'b65', 'p5'])
+        self.assertEqual(sorted(out), ['b65', 'p5'])
+        self.assertEqual(out['b65']['rule'], 'benchmark')
+        self.assertNotIn('rule', out['p5'])
+
     def test_church_slug_drops_the_version(self):
         self.assertEqual(eligibility.church_slug('peachtree-hills-v4'), 'peachtree-hills')
 

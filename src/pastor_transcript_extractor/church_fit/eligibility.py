@@ -13,7 +13,7 @@ import sqlite3
 from collections import Counter
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Mapping
+from typing import Iterable, Mapping
 
 from ..bound_claims.common import ensure_outside_repository, read_json, write_json
 
@@ -66,8 +66,20 @@ def status(entry: Mapping | None, today: date) -> str:
     return 'eligible' if until <= today else f"until {entry['until']}"
 
 
-def ineligible(book: Mapping, today: date) -> dict[str, dict]:
-    return {p: e for p, e in book['entries'].items() if status(e, today) != 'eligible'}
+BENCHMARK_REASON = 'Benchmark pastor: a reference point, never a candidate (Brian, 2026-11-26).'
+
+
+def is_benchmark(pastor: str) -> bool:
+    return pastor.startswith('b')
+
+
+def ineligible(book: Mapping, today: date, pastors: Iterable[str] = ()) -> dict[str, dict]:
+    """Entries ineligible today, plus every benchmark pastor among `pastors` (automatically ineligible; marked
+    `rule: benchmark` so reports can show them as references rather than as removed candidates)."""
+    out = {p: e for p, e in book['entries'].items() if status(e, today) != 'eligible'}
+    out.update({p: dict(kind=PERMANENT, reason=BENCHMARK_REASON, rule='benchmark')
+                for p in pastors if is_benchmark(p) and p not in out})
+    return out
 
 
 def mark(path: Path, pastor: str, *, permanent: bool, until: str | None, started: str | None, reason: str,
