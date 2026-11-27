@@ -43,10 +43,12 @@ def eligibility_prompt(base_dir: Path = typer.Option(..., '--base-dir', help='Ap
                        concerns: Path = typer.Option(..., '--concerns', exists=True, dir_okay=False,
                                                      help="The church's concerns JSON (its ranking picks who to research)."),
                        top: int = typer.Option(15, '--top', help='Research the top N eligible pastors.'),
-                       from_risk: bool = typer.Option(False, '--from-risk', help='Research the pastors the latest `benchmark-explainer refresh-risk` listed instead of the top N (check eligibility before paying to refresh them).')):
+                       from_risk: bool = typer.Option(False, '--from-risk', help='Research the pastors the latest `benchmark-explainer refresh-risk` listed instead of the top N (check eligibility before paying to refresh them).'),
+                       pastor: list[str] = typer.Option([], '--pastor', help='Research exactly these pastor keys (a follow-up), for example p57; repeatable.'),
+                       name: str = typer.Option('', '--name', help='Suffix for the prompt file, for example followup-1, so an earlier prompt is kept.')):
     """Write a research prompt (current church and start date) for the top N eligible pastors, or the refresh-risk list."""
     from ...church_fit import runner
-    _run(runner.eligibility_prompt, base_dir, concerns, top=top, from_risk=from_risk)
+    _run(runner.eligibility_prompt, base_dir, concerns, top=top, from_risk=from_risk, pastors=pastor, name=name)
 
 
 @eligibility_app.command('mark')

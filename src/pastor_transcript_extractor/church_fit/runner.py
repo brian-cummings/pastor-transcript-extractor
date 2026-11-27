@@ -125,13 +125,20 @@ def _ranked(base_dir: Path, concerns_path: Path):
     return concerns, out, database, sermons, result, church, eligibility.path_for(out.parent, church)
 
 
-def eligibility_prompt(base_dir: Path, concerns_path: Path, *, top: int = 15, from_risk: bool = False) -> Path:
+def eligibility_prompt(base_dir: Path, concerns_path: Path, *, top: int = 15, from_risk: bool = False,
+                       pastors: list[str] | None = None, name: str = '') -> Path:
     """Free: the research prompt for the current top N (eligible ones; already-ineligible pastors are skipped).
     `from_risk`: instead, the pastors the latest refresh-risk listed (at risk, or not settled by refreshing), so
-    ineligible ones can be dropped before paying to refresh them."""
+    ineligible ones can be dropped before paying to refresh them. `pastors`: exactly these keys (a follow-up), in
+    ranked order. `name`: suffix for the prompt file so an earlier prompt is not overwritten."""
     concerns, out, database, sermons, result, church, book_path = _ranked(base_dir, concerns_path)
     left_out = eligibility.ineligible(eligibility.load(book_path), date.today(), result['ranked'])
-    if from_risk:
+    if pastors:
+        unknown = sorted(set(pastors) - set(result['ranked']))
+        if unknown:
+            raise ValueError(f'Not in the ranking: {unknown}')
+        chosen = [p for p in result['ranked'] if p in set(pastors)]
+    elif from_risk:
         from ..benchmark_explainer import EXPERIMENT
         from ..benchmark_explainer.refresh import REFRESH_DIR
         risk_path = book_path.parent.parent / EXPERIMENT / REFRESH_DIR / 'risk.json'
@@ -148,7 +155,8 @@ def eligibility_prompt(base_dir: Path, concerns_path: Path, *, top: int = 15, fr
     seen = eligibility.churches(database, sermons)
     rows = [dict(pastor=p, name=names[p].split(' (profile')[0], rank=result['pastors'][p]['rank'], churches=seen[p])
             for p in chosen]
-    target = book_path.with_name(f"{church}-research-prompt{'-risk' if from_risk else ''}.md")
+    suffix = f'-{name}' if name else ('-risk' if from_risk else '')
+    target = book_path.with_name(f'{church}-research-prompt{suffix}.md')
     ensure_outside_repository(target.parent).mkdir(parents=True, exist_ok=True)
     target.write_text(eligibility.research_prompt(rows, church=concerns['church'], today=date.today()))
     return target
