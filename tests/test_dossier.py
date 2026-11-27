@@ -7,7 +7,7 @@ from unittest import mock
 
 from pastor_transcript_extractor import deepinfra_transport as di
 from pastor_transcript_extractor import dossier
-from pastor_transcript_extractor.dossier import runner
+from pastor_transcript_extractor.dossier import readable, runner
 
 
 class FakeTransport:
@@ -116,13 +116,50 @@ class RunTests(unittest.TestCase):
             self.assertIn('did not match the transcript: 2', notes)          # one invented quote per sermon dropped
             self.assertNotIn('Ideology label', text)                         # pipeline checks stay out of the dossier
             self.assertIn('Measurement talk in reviewer-facing text', notes)  # a leaked score is flagged
-            self.assertIn('Rank 1 of 1', text)
+            self.assertIn('**Overall fit: 1 of 1.**', text)
             self.assertIn('Not measurable in sermons: Administration', text)
             self.assertIn('# Across His Sermons', text)
             self.assertIn('| Secret rapture? | He rejects it. | 2 (one sermon) |', text)
             self.assertNotIn('| Ghost?', text)                                # a position citing no sermon is left out
             self.assertIn('Christ-centered: Matches the sermons.', notes)
             self.assertNotIn('Matches the sermons', text)                    # measure notes are internal only
+
+
+class ReadableTests(unittest.TestCase):
+    def _fit(self):
+        pastors = {f'p{i}': dict(rank=i, sermons=6, want_fit=1.0 - 0.2 * i, below_floor=['W1'] if i == 5 else [],
+                                 wants=dict(W1=dict(score=0.5 - 0.2 * i, breadth=dict(on_want_side=6 - i, sermons=6)),
+                                            W2=dict(score=None, breadth=dict(on_want_side=0, sermons=6))),
+                                 avoids=dict(A1=dict(blocks=i - 1, sermons=min(i - 1, 2), review=i >= 3)))
+                   for i in range(1, 6)}
+        return dict(ranked=[f'p{i}' for i in range(1, 6)], pastors=pastors)
+
+    def test_ties_count_half_and_bands_bars_follow_the_place(self):
+        tied = readable.place(0.0, [0.0, 0.0, 0.0, 0.5])
+        self.assertEqual((tied['lower'], tied['higher'], tied['others']), (0, 1, 4))
+        self.assertEqual(readable.band(tied)[0], 'Typical')                 # not 'Among the weakest'
+        top = readable.place(9, [1, 2, 3])
+        self.assertEqual((readable.bar(top), readable.band(top)[0]), ('█' * 10, 'Among the strongest'))
+        self.assertEqual(readable.bar(readable.place(0, [1, 2])), '░' * 10)
+        self.assertIsNone(readable.place(None, [1]))
+
+    def test_fit_section_speaks_plainly_and_hides_raw_scores(self):
+        fit = self._fit()
+        table = {p: {'T:jesus_person_work': dict(value=0.1 * i)} for i, p in enumerate(fit['ranked'], 1)}
+        concerns = dict(church='Test Church', importance_weights=dict(high=2, medium=1), concerns=[
+            dict(id='W1', kind='want', name='Christ-centered', importance='high', floor=True),
+            dict(id='W2', kind='want', name='Service', importance='medium'),
+            dict(id='A1', kind='avoid', name='Partisan preaching', importance='high', **{'for': ['P:advocative']})])
+        for pastor, expect in (('p1', ['Overall fit: 1 of 5.', 'Among the strongest', 'Yes ✅ met', 'counts double',
+                                       'Not measured', 'none found in his 6 sermons', '1 of 5 preachers fall short']),
+                               ('p5', ['Yes ❌ below average', 'listed after every preacher', '⚠️ Flagged for review'])):
+            d = dict(fit=fit['pastors'][pastor], concerns_list=concerns['concerns'],
+                     context=readable.context(pastor, fit, table, ['T:jesus_person_work']))
+            text = '\n'.join(runner.fit_section(d, concerns))
+            for phrase in expect:
+                self.assertIn(phrase, text)
+            self.assertNotIn('+0.', text)                                    # no raw z or want-fit numbers
+        self.assertEqual(readable.context('p5', fit, table, ['T:jesus_person_work'])['traits']['T:jesus_person_work']['lower'], 4)
 
 
 class SelectionTests(unittest.TestCase):

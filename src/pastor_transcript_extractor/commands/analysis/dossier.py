@@ -39,6 +39,20 @@ def dossier(base_dir: Path = typer.Option(..., '--base-dir', help='Application b
     typer.echo(json.dumps(result, indent=2, default=str))
 
 
+@analysis_app.command('dossier-rerender')
+def dossier_rerender(base_dir: Path = typer.Option(..., '--base-dir', help='Application base directory.'),
+                     concerns: Path = typer.Option(..., '--concerns', exists=True, dir_okay=False,
+                                                   help="The church's concerns JSON whose latest dossier run to rewrite.")):
+    """Free: rewrite the latest dossier run's DOSSIER.md files with the current reader-facing layout (no model calls)."""
+    from ...dossier import runner
+    try:
+        written = runner.rerender(base_dir, concerns, echo=typer.echo)
+    except ERRORS as error:
+        raise typer.BadParameter(str(error)) from error
+    for path in written:
+        typer.echo(f'Written: {path}')
+
+
 @analysis_app.command('dossier-export')
 def dossier_export(base_dir: Path = typer.Option(..., '--base-dir', help='Application base directory.'),
                    concerns: Path = typer.Option(..., '--concerns', exists=True, dir_okay=False,

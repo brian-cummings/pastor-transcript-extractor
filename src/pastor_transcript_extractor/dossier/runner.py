@@ -20,11 +20,17 @@ from ..pastor_report import assemble
 from . import (NOTES_POLICY, PROFILE_POLICY, SUMMARY_POLICY, VERSION, Caller, check_profile, expected_usd,
                notes_messages, profile_messages,
                summary_messages, verify_quotes)
+from . import readable
 from .sermon_input import build
 
 DEFAULT_TOP, DEFAULT_MIN_SERMONS = 5, 5
 MEASURES = ('F:sermon_minutes', 'F:scripture_references_per_1000_words', 'F:scripture_text_engagement',
             'H:exegetical_exposition', 'H:doctrinal_argument', 'H:narrative_illustration', 'H:practical_application')
+
+
+def trait_names(report: Mapping) -> list[str]:
+    """The dimensions the reader-facing sections rank: the preaching measures and his distinctive traits."""
+    return list(MEASURES) + [r['dimension'] for r in report['explained']]
 
 
 def reference_summaries(markdown_path: Path) -> dict[str, dict]:
@@ -238,6 +244,7 @@ def run(base_dir: Path, concerns_path: Path, *, top: int = DEFAULT_TOP, min_serm
                                         notes_cached=(notes or {}).get('cached_tokens'))
             dossier = dict(version=VERSION, pastor=pastor, name=names[pastor], concerns=concerns['version'],
                            fit=fit['pastors'][pastor], ranked_of=len(fit['ranked']), report=x['report'],
+                           context=readable.context(pastor, fit, table, trait_names(x['report'])),
                            measures=x['measures'], summaries=summaries, profile=profile,
                            dropped_quotes=x['dropped_quotes'], interview_only=concerns.get('interview_only', []),
                            concerns_list=concerns['concerns'], model=SUMMARY_POLICY.model,
@@ -281,10 +288,30 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
         lines.append('')
     if p.get('preaching_style'):
         lines += ['# What His Preaching Is Like', '', p['preaching_style'], '']
-    lines += ['| Measure | His | Typical |', '| --- | --- | --- |'] + [f"| {m['label']} | {m['value']} | {m['typical']} |" for m in d['measures']] + ['']
-    if d['report']['explained']:
-        lines += ['**Distinctive and stable against about 100 other preachers (computed):**', '']
-        lines += [f"- {'More' if r['z'] > 0 else 'Less'}: {explainer_render.label(r['dimension'])} (z {r['z']:+.1f})" for r in d['report']['explained']] + ['']
+    ctx = d['context']
+    traits = ctx['traits']
+    lines += readable.how_to_read(ctx)
+    lines += ['| Measure | His | Typical preacher | Compared with the others |', '| --- | --- | --- | --- |']
+    for m in d['measures']:
+        t = traits.get(m['name'])
+        compared = (f"`{readable.bar(t)}` {readable.band(t)[2]} ({readable.rank_words(t)})" if t else '—')
+        lines.append(f"| {readable.label(m['name'])} | {readable.value_text(m['name'], t['value']) if t else 'n/a'} | "
+                     f"{readable.value_text(m['name'], t['median']) if t else 'n/a'} | {compared} |")
+    lines.append('')
+    explained = [r for r in d['report']['explained'] if r['dimension'] in traits]
+    if explained:
+        lines += ['**What stands out in his preaching (computed).** Traits where he differs most from the other '
+                  f"{ctx['ranked'] - 1} preachers, and does so in both halves of his sermons, not just one or two:", '']
+        for heading, chosen in (('Much more than most', [r for r in explained if r['z'] > 0]),
+                                ('Much less than most', [r for r in explained if r['z'] < 0])):
+            if not chosen:
+                continue
+            lines += [f'*{heading}:*', '']
+            for r in sorted(chosen, key=lambda r: -abs(traits[r['dimension']]['place'] - 0.5)):
+                t = traits[r['dimension']]
+                lines.append(f"- `{readable.bar(t)}` **{readable.label(r['dimension'])}**: "
+                             f"{readable.share_words(r['dimension'], t['value'], t['median'])}; {readable.rank_words(t)}")
+            lines.append('')
     def cite(item):
         return f" *(Sermons {', '.join(str(n) for n in item['sermons'])}{'; one sermon only' if item['single_sermon'] else ''}.)*"
     if p.get('arcs'):
@@ -302,19 +329,7 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
             cite = ', '.join(str(n) for n in t['sermons'])
             lines += [f"## {t['theme']}", '', t['text'] + f" *(Sermons {cite}{'; one sermon only' if t['single_sermon'] else ''}.)*", '']
     fit = d['fit']
-    lines += [f'# Fit for {church} (computed)', '',
-              f"Rank {fit['rank']} of {d['ranked_of']}; want fit {fit['want_fit']:+.2f}"
-              + (f"; **below the floor on {', '.join(fit['below_floor'])}**" if fit.get('below_floor') else '') + '.', '',
-              '| Concern | Importance | Score | Sermons on the want side |', '| --- | --- | --- | --- |']
-    for c in d['concerns_list']:
-        if c['kind'] != 'want':
-            continue
-        w = fit['wants'][c['id']]
-        score = '—' if w['score'] is None else f"{w['score']:+.1f}"
-        lines.append(f"| {c['id']} {c['name']} | {c['importance']}{', floor' if c.get('floor') else ''} | {score} | "
-                     f"{w['breadth']['on_want_side']}/{w['breadth']['sermons']} |")
-    for a, m in fit['avoids'].items():
-        lines.append(f"\nAvoid {a}: {m['blocks']} matching blocks in {m['sermons']} sermons" + (' (listed for review).' if m['review'] else '.'))
+    lines += fit_section(d, concerns)
     lines += ['', '# To Check in Interviews', '']
     lines += [f'- {x}' for x in p.get('interview_checks', [])]
     lines += [f'- Not measurable in sermons: {x}' for x in d['interview_only']] + ['']
@@ -331,6 +346,60 @@ def markdown(d: Mapping, concerns: Mapping) -> str:
     return '\n'.join(lines) + '\n'
 
 
+def fit_section(d: Mapping, concerns: Mapping) -> list[str]:
+    """The church-fit section in plain words: overall place, each want concern's band and bar, required concerns,
+    and what was found for each avoid concern. Raw scores stay in INTERNAL_NOTES.md."""
+    church, fit, ctx = concerns['church'], d['fit'], d['context']
+    wants = [c for c in d['concerns_list'] if c['kind'] == 'want']
+    required = [c for c in wants if c.get('floor')]
+    weights = concerns.get('importance_weights', {})
+    lines = [f'# Fit for {church} (computed)', '', f"*Bars as above: his place among the other {ctx['ranked'] - 1} preachers.*", '']
+    overall = ctx['overall']
+    headline = f"**Overall fit: {fit['rank']} of {ctx['ranked']}.**"
+    if overall.get('others'):
+        word, colour, _ = readable.band(overall)
+        headline += (f" {colour} {word} · `{readable.bar(overall)}` ranked above {overall['lower']} of "
+                     f"{overall['others']} on the church's wants combined" + (' (high-importance wants count double).' if set(weights.values()) == {1, 2} else '.'))
+    lines.append(headline)
+    if fit.get('below_floor'):
+        names = ', '.join(c['name'] for c in required if c['id'] in fit['below_floor'])
+        lines.append(f"\n❌ **Below average on a required concern ({names}),** so he is listed after every preacher "
+                     'who meets the requirements, whatever his other scores.')
+    lines += ['', f"| What the church wants | Weight | Required? | Compared with the other preachers | "
+                  f"His sermons above the typical preacher |", '| --- | --- | --- | --- | --- |']
+    for c in wants:
+        w, spot = fit['wants'][c['id']], ctx['wants'].get(c['id'])
+        if spot is None:
+            compared = 'Not measured'
+        else:
+            word, colour, _ = readable.band(spot)
+            compared = f"{colour} {word} `{readable.bar(spot)}` {readable.rank_words(spot)}"
+        if c.get('floor'):
+            needed = 'Yes ❌ below average' if c['id'] in (fit.get('below_floor') or []) else 'Yes ✅ met'
+        else:
+            needed = '—'
+        weight = readable.weight_words(weights[c['importance']]) if c['importance'] in weights else c['importance']
+        lines.append(f"| {c['name']} | {weight} | {needed} | {compared} | "
+                     f"{w['breadth']['on_want_side']} of {w['breadth']['sermons']} |")
+    if required:
+        lines += ['', f"*Required* means the church asked that a candidate be at least average (the middle preacher) on "
+                      f"this. {ctx['below_floor']} of {ctx['ranked']} preachers fall short on at least one required "
+                      'concern; they are listed after everyone who meets them, not removed.']
+    avoids = [c for c in concerns['concerns'] if c['kind'] == 'avoid' and c['id'] in fit['avoids']]
+    if avoids:
+        lines += ['', '**What the church wants to avoid:**', '']
+    for c in avoids:
+        m, sermons = fit['avoids'][c['id']], fit['sermons']
+        if not m['blocks']:
+            found = f'none found in his {sermons} sermons.'
+        else:
+            found = (f"{m['blocks']} passage{'s' if m['blocks'] != 1 else ''} in {m['sermons']} of his {sermons} sermons. "
+                     + ('⚠️ Flagged for review (found in 2 or more sermons).' if m['review']
+                        else 'Not flagged: we flag only when it appears in 2 or more sermons.'))
+        lines.append(f"- **{c['name']}:** {found}")
+    return lines
+
+
 def internal_notes(d: Mapping) -> str:
     """For us, not the reviewer: where the measures and the sermons differ, check warnings, failures and costs."""
     p = d['profile'] or {}
@@ -339,6 +408,12 @@ def internal_notes(d: Mapping) -> str:
     if p.get('measure_notes'):
         lines += ['## Where the measures and the sermons differ (written by the model)', '']
         lines += [f"- {m['measure']}: {m['note']}" for m in p['measure_notes']] + ['']
+    fit = d['fit']
+    lines += ['## Raw church-fit scores (robust z against the pool; 0 is the typical preacher)', '',
+              f"- Want fit {fit['want_fit']:+.2f}; below floor: {', '.join(fit.get('below_floor') or []) or 'none'}."]
+    lines += [f"- {cid}: {w['score']:+.2f}" if w['score'] is not None else f'- {cid}: not measured'
+              for cid, w in fit['wants'].items()]
+    lines += [f"- Trait {r['dimension']}: z {r['z']:+.1f}" for r in d['report']['explained']] + ['']
     lines += ['## Checks', '', f"- Quotes dropped because they did not match the transcript: {d['dropped_quotes']}."]
     lines += [f'- {w}' for w in p.get('warnings', [])]
     lines += [f"- Failed request: {f['label']} ({f['error'][:200]})" for f in d['failures']]
@@ -375,3 +450,30 @@ def index(written: Sequence[Path], plans, names, fit, concerns) -> str:
         lines.append(f"| {row['rank']} | {names[plan['pastor']]} | {row['sermons']} | {row['want_fit']:+.2f} | "
                      f"[DOSSIER.md]({path.parent.name}/DOSSIER.md) |")
     return '\n'.join(lines) + '\n'
+
+
+def rerender(base_dir: Path, concerns_path: Path, *, echo=print) -> list[Path]:
+    """Free: rewrite DOSSIER.md and INTERNAL_NOTES.md for the latest run's dossiers (the INDEX.md set) from their saved
+    dossier.json, adding the rank context the reader-facing sections need. Sends nothing. A dossier whose saved fit no
+    longer matches today's fit reading is skipped (its numbers would mix two readings); rerun `pte analysis dossier`."""
+    from .export import LINK
+    concerns = read_json(concerns_path)
+    out, _database, sermons, scored, measured, _dimensions, table = explainer._loaded(base_dir)
+    fit = reading(concerns, sermons, scored, measured, table)
+    folder = out.parent / 'dossier' / concerns['version']
+    index_path = folder / 'INDEX.md'
+    if not index_path.exists():
+        raise ValueError(f"No dossier run for {concerns['version']} yet ({index_path}): run `pte analysis dossier` first")
+    written = []
+    for profile in LINK.findall(index_path.read_text(encoding='utf-8')):
+        d = read_json(folder / profile / 'dossier.json')
+        row = fit['pastors'].get(d['pastor'])
+        if row is None or row.get('rank') != d['fit'].get('rank') or abs(row['want_fit'] - d['fit']['want_fit']) > 1e-9:
+            echo(f"Skipped {d['name']}: the saved fit differs from today's reading; rerun `pte analysis dossier`.")
+            continue
+        d['context'] = readable.context(d['pastor'], fit, table, trait_names(d['report']))
+        write_json(folder / profile / 'dossier.json', d)
+        (folder / profile / 'DOSSIER.md').write_text(markdown(d, concerns), encoding='utf-8')
+        (folder / profile / 'INTERNAL_NOTES.md').write_text(internal_notes(d), encoding='utf-8')
+        written.append(folder / profile / 'DOSSIER.md')
+    return written
