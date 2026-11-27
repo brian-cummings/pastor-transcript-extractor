@@ -10,7 +10,7 @@ from typing import Mapping, Sequence
 from ..benchmark_explainer import free, render as explainer_render
 
 BAR_CELLS = 10
-FILLED, EMPTY = '█', '░'
+FILLED, EMPTY = '█', '─'
 # (lowest place that earns the band, words for a church want, colour, words for a neutral trait)
 BANDS = ((0.90, 'Among the strongest', '🟩', 'Much higher than most'),
          (0.75, 'Strong', '🟢', 'Higher than most'),
@@ -96,9 +96,9 @@ def bar(spot: Mapping) -> str:
 
 
 def cells(filled: int) -> str:
-    """Plain text, no code span: Google Docs draws a code span in a wider green font than plain text, so a mixed bar
-    came out uneven. Plain blocks keep every bar the same length: filled solid, empty a grey shade."""
-    return FILLED * filled + EMPTY * (BAR_CELLS - filled)
+    """The whole bar in one code span: Google Docs draws it in one fixed-width green font, so every bar is the same
+    length with no gaps; filled cells solid, empty cells a thin line. (Mixing code and plain text came out uneven.)"""
+    return f'`{FILLED * filled}{EMPTY * (BAR_CELLS - filled)}`'
 
 
 def percent(spot: Mapping) -> int:
