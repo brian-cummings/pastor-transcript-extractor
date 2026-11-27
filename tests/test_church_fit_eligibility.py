@@ -56,9 +56,9 @@ class EligibilityTests(unittest.TestCase):
 
     def test_prompt_lists_each_pastor_with_their_channels(self):
         text = eligibility.research_prompt(
-            [dict(pastor='p57', name='Jason Shaw', rank=17, churches=Counter({'Livingston SDA Fellowship': 14}))],
+            [dict(pastor='p57', name='Jason Shaw', rank=17, churches=Counter({'Livingston SDA Fellowship, https://www.youtube.com/@livingston': 14, 'Guest, https://www.youtube.com/@g': 1}))],
             church='Peachtree Hills SDA Church of Newnan', today=date(2026, 11, 26))
-        self.assertIn('| p57 | Jason Shaw | 17 | Livingston SDA Fellowship (14) |', text)
+        self.assertIn('| p57 | Jason Shaw | 17 | Livingston SDA Fellowship, https://www.youtube.com/@livingston (14 sermons); Guest, https://www.youtube.com/@g (1 sermon) |', text)
         self.assertIn('| Key | Pastor | Current church or district', text)
 
 

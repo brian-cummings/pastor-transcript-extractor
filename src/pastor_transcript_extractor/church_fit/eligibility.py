@@ -113,12 +113,12 @@ def clear(path: Path, pastor: str) -> bool:
 
 
 def churches(database: Path, sermons: list[Mapping]) -> dict[str, Counter]:
-    """Per pastor: the church (source organization) of each pool sermon, counted."""
+    """Per pastor: the church (source organization) and its YouTube channel URL for each pool sermon, counted."""
     connection = sqlite3.connect(f'file:{database}?mode=ro', uri=True)
     try:
-        names = dict(connection.execute(
-            'SELECT s.id, COALESCE(o.display_name, s.url) FROM sources AS s '
-            'LEFT JOIN organizations AS o ON o.id = s.organization_id').fetchall())
+        names = {sid: f'{name}, {url}' if name else url for sid, name, url in connection.execute(
+            'SELECT s.id, o.display_name, s.url FROM sources AS s '
+            'LEFT JOIN organizations AS o ON o.id = s.organization_id')}
     finally:
         connection.close()
     out: dict[str, Counter] = {}
@@ -150,11 +150,11 @@ def research_prompt(rows: list[Mapping], *, church: str, today: date) -> str:
         '',
         f'Today is {today.isoformat()}.',
         '',
-        '| Key | Pastor | Rank | Church channel(s) in our data (sermons) |',
+        '| Key | Pastor | Rank | Church channel(s) in our data: church, YouTube channel (sermons) |',
         '| --- | --- | --- | --- |',
     ]
     for r in rows:
-        seen = '; '.join(f'{name} ({n})' for name, n in r['churches'].most_common())
+        seen = '; '.join(f"{name} ({n} sermon{'s' if n != 1 else ''})" for name, n in r['churches'].most_common())
         lines.append(f"| {r['pastor']} | {r['name']} | {r['rank']} | {seen} |")
     lines += [
         '',
