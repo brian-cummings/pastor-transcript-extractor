@@ -122,16 +122,30 @@ def _ranked(base_dir: Path, concerns_path: Path):
     return concerns, out, database, sermons, result, church, eligibility.path_for(out.parent, church)
 
 
-def eligibility_prompt(base_dir: Path, concerns_path: Path, *, top: int = 15) -> Path:
-    """Free: the research prompt for the current top N (eligible ones; already-ineligible pastors are skipped)."""
+def eligibility_prompt(base_dir: Path, concerns_path: Path, *, top: int = 15, from_risk: bool = False) -> Path:
+    """Free: the research prompt for the current top N (eligible ones; already-ineligible pastors are skipped).
+    `from_risk`: instead, the pastors the latest refresh-risk listed (at risk, or not settled by refreshing), so
+    ineligible ones can be dropped before paying to refresh them."""
     concerns, out, database, sermons, result, church, book_path = _ranked(base_dir, concerns_path)
     left_out = eligibility.ineligible(eligibility.load(book_path), date.today())
-    chosen = [p for p in result['ranked'] if p not in left_out][:top]
+    if from_risk:
+        from ..benchmark_explainer import EXPERIMENT
+        from ..benchmark_explainer.refresh import REFRESH_DIR
+        risk_path = book_path.parent.parent / EXPERIMENT / REFRESH_DIR / 'risk.json'
+        if not risk_path.exists():
+            raise ValueError(f'No refresh-risk yet ({risk_path}): run `pte analysis benchmark-explainer refresh-risk`')
+        risk = read_json(risk_path)
+        if risk.get('concerns') != concerns['version']:
+            raise ValueError(f"refresh-risk was computed for {risk.get('concerns')}, not {concerns['version']}")
+        listed = {r['pastor'] for r in risk['at_risk'] + risk['unresolved']}
+        chosen = [p for p in result['ranked'] if p in listed and p not in left_out]
+    else:
+        chosen = [p for p in result['ranked'] if p not in left_out][:top]
     names = data.pastor_names(database, chosen)
     seen = eligibility.churches(database, sermons)
     rows = [dict(pastor=p, name=names[p].split(' (profile')[0], rank=result['pastors'][p]['rank'], churches=seen[p])
             for p in chosen]
-    target = book_path.with_name(f'{church}-research-prompt.md')
+    target = book_path.with_name(f"{church}-research-prompt{'-risk' if from_risk else ''}.md")
     ensure_outside_repository(target.parent).mkdir(parents=True, exist_ok=True)
     target.write_text(eligibility.research_prompt(rows, church=concerns['church'], today=date.today()))
     return target

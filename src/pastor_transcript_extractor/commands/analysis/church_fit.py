@@ -42,10 +42,11 @@ def _run(function, *args, **kwargs):
 def eligibility_prompt(base_dir: Path = typer.Option(..., '--base-dir', help='Application base directory.'),
                        concerns: Path = typer.Option(..., '--concerns', exists=True, dir_okay=False,
                                                      help="The church's concerns JSON (its ranking picks who to research)."),
-                       top: int = typer.Option(15, '--top', help='Research the top N eligible pastors.')):
-    """Write a research prompt (current church and start date) for the top N eligible pastors."""
+                       top: int = typer.Option(15, '--top', help='Research the top N eligible pastors.'),
+                       from_risk: bool = typer.Option(False, '--from-risk', help='Research the pastors the latest `benchmark-explainer refresh-risk` listed instead of the top N (check eligibility before paying to refresh them).')):
+    """Write a research prompt (current church and start date) for the top N eligible pastors, or the refresh-risk list."""
     from ...church_fit import runner
-    _run(runner.eligibility_prompt, base_dir, concerns, top=top)
+    _run(runner.eligibility_prompt, base_dir, concerns, top=top, from_risk=from_risk)
 
 
 @eligibility_app.command('mark')
