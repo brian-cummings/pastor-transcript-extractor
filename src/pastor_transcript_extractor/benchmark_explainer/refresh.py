@@ -18,7 +18,7 @@ import shutil
 import threading
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Collection, Mapping
 
 from ..bound_claims.common import read_json, write_json
 from ..bound_claims.leaf_pass import (
@@ -574,15 +574,17 @@ def observed_changes(reports: list[Mapping], floor_ids: list[str]) -> dict:
 
 
 def at_risk(pastors: Mapping[str, Mapping], legacy: Mapping[str, int], *, top_n: int, fit_bound: float,
-            floor_bound: float, unresolved: Mapping[str, int] | None = None) -> dict:
+            floor_bound: float, unresolved: Mapping[str, int] | None = None,
+            excluded: Collection[str] = ()) -> dict:
     """Profiles with local-LLM sermons that could enter the top N if refreshing raised them by up to the bounds.
 
     Pastors below a floor rank after everyone who meets it, so a below-floor profile is at risk only if each floor
     it misses is within `floor_bound` of typical (0) and its want fit is within `fit_bound` of the cutoff.
     `unresolved`: local-LLM sermons Jev already abstained on; refreshing cannot settle them, so a profile whose only
-    local-LLM sermons are those is listed apart."""
+    local-LLM sermons are those is listed apart.
+    `excluded`: pastors not eligible for this church; they neither hold a top-N place nor need refreshing."""
     unresolved = unresolved or {}
-    ranked = sorted(pastors.items(), key=lambda kv: kv[1]['rank'])
+    ranked = [kv for kv in sorted(pastors.items(), key=lambda kv: kv[1]['rank']) if kv[0] not in excluded]
     cutoff = ranked[top_n - 1][1]['want_fit']
     rows, unsettled = [], []
     for pastor, row in ranked[top_n:]:
@@ -601,7 +603,7 @@ def at_risk(pastors: Mapping[str, Mapping], legacy: Mapping[str, int], *, top_n:
         else:
             unsettled.append(dict(pastor=pastor, rank=row['rank'], want_fit=fit, below_floor=floors,
                                   unresolved_sermons=total))
-    return dict(top_n=top_n, cutoff_want_fit=cutoff, fit_bound=fit_bound, floor_bound=floor_bound, at_risk=rows,
+    return dict(top_n=top_n, cutoff_want_fit=cutoff, excluded=sorted(excluded), fit_bound=fit_bound, floor_bound=floor_bound, at_risk=rows,
                 unresolved=unsettled, legacy_sermons=sum(r['legacy_sermons'] for r in rows))
 
 

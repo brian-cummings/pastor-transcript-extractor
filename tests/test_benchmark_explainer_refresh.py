@@ -410,6 +410,16 @@ class RiskTests(unittest.TestCase):
         self.assertEqual([r['pastor'] for r in result['at_risk']], ['p3', 'p5'])
         self.assertEqual(result['legacy_sermons'], 3)
 
+    def test_ineligible_pastors_free_their_place_and_lower_the_cutoff(self):
+        # p2 ineligible: the top 2 becomes p1, p3, so the cutoff is p3's 0.7 and p4 (0.3) is still far
+        result = refresh.at_risk(self.PASTORS, dict(p2=1, p3=2, p4=5, p7=0), top_n=2, fit_bound=0.2,
+                                 floor_bound=0.3, excluded={'p2'})
+        self.assertAlmostEqual(result['cutoff_want_fit'], 0.7)
+        self.assertEqual(result['at_risk'], [])
+        result = refresh.at_risk(self.PASTORS, dict(p2=1, p4=5), top_n=2, fit_bound=0.5, floor_bound=0.3,
+                                 excluded={'p2'})
+        self.assertEqual([r['pastor'] for r in result['at_risk']], ['p4'])   # ineligible p2 never listed
+
     def test_a_profile_left_only_with_unresolved_sermons_is_listed_apart(self):
         result = refresh.at_risk(self.PASTORS, dict(p3=1, p5=2), top_n=2, fit_bound=0.2, floor_bound=0.3,
                                  unresolved=dict(p3=1, p5=1))

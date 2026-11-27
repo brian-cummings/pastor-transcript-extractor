@@ -699,7 +699,8 @@ def refresh_replay(base_dir: Path, *, run: str, expect_resolved: list[int], expe
 def refresh_risk(base_dir: Path, *, concerns_path: Path, top_n: int = 10, buffer: float | None = None,
                  run: str | None = None) -> Path:
     """Free: from every refresh run's observed rises, the unrefreshed profiles that could still reach the top N."""
-    from ..church_fit import reading
+    from datetime import date
+    from ..church_fit import eligibility, reading
     from . import refresh
     buffer = refresh.RISK_BUFFER if buffer is None else buffer
     out, database, sermons, scored, measured, dimensions, table = _loaded(base_dir)
@@ -722,18 +723,27 @@ def refresh_risk(base_dir: Path, *, concerns_path: Path, top_n: int = 10, buffer
             legacy[s['pastor']] = legacy.get(s['pastor'], 0) + 1
             if s['video_id'] in unresolved_ids:
                 unresolved[s['pastor']] = unresolved.get(s['pastor'], 0) + 1
+    book = eligibility.path_for(out.parent, eligibility.church_slug(concerns['version']))
+    excluded = eligibility.ineligible(eligibility.load(book), date.today())
     result = refresh.at_risk(reading(concerns, sermons, scored, measured, table)['pastors'], legacy, top_n=top_n,
-                             fit_bound=fit_bound, floor_bound=floor_bound, unresolved=unresolved)
+                             fit_bound=fit_bound, floor_bound=floor_bound, unresolved=unresolved,
+                             excluded=excluded)
     names = data.pastor_names(database, [r['pastor'] for r in result['at_risk'] + result['unresolved']])
     estimate = (refresh.RECLASSIFY_USD_PER_SERMON + refresh.RESCORE_USD_PER_SERMON) * result['legacy_sermons']
     write_json(folder / 'risk.json', dict(observed=seen, buffer=buffer, concerns=concerns['version'], names=names,
                                           estimate_usd=str(estimate), **result))
-    ids = ' '.join(f"--profile-id {r['pastor'].lstrip('p')}" for r in result['at_risk'])
+    # benchmark pastors (b…) have no canonical profile: name their local-LLM sermons by video instead
+    chosen = [r['pastor'] for r in result['at_risk']]
+    ids = ' '.join([f"--profile-id {p[1:]}" for p in chosen if p.startswith('p')]
+                   + [f"--video-id {s['video_id']}" for s in sermons
+                      if s['pastor'] in chosen and not s['pastor'].startswith('p')
+                      and refresh.is_legacy(s['extraction_path']) and s['video_id'] not in unresolved_ids])
     lines = ['# Refresh risk: who could still reach the top', '',
              f"Only a rise can carry a profile into the top {top_n}. Largest rise across {seen['profiles_observed']} "
              f"refreshed profiles: want fit {seen['max_fit_rise']:+.2f}, floor concerns ({', '.join(floor_ids)}) "
              f"{seen['max_floor_rise']:+.2f}; x {buffer:g} = **{fit_bound:.2f}** and **{floor_bound:.2f}**.", '',
-             f"Cutoff (want fit of #{top_n}): {result['cutoff_want_fit']:+.2f}. A profile with local-LLM sermons is at "
+             f"Cutoff (want fit of the #{top_n} eligible pastor; {len(excluded)} ineligible for this church are skipped): "
+             f"{result['cutoff_want_fit']:+.2f}. A profile with local-LLM sermons is at "
              f"risk if its want fit is within {fit_bound:.2f} of the cutoff and each floor it misses is within "
              f"{floor_bound:.2f} of typical.", '',
              f"**At risk: {len(result['at_risk'])} profiles, {result['legacy_sermons']} local-LLM sermons, about "
