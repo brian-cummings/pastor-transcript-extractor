@@ -9,6 +9,9 @@ from unittest.mock import Mock, patch
 import typer
 
 from pastor_transcript_extractor.commands.identity import coordination
+from pastor_transcript_extractor.workflows.identity.association_setup import (
+    active_shadow_association_session,
+)
 from pastor_transcript_extractor.identity_automation import (
     IdentityAssociationWorkItem,
     IdentityAssociationWorkPlan,
@@ -114,7 +117,18 @@ class IdentityCoordinationCommandTests(unittest.TestCase):
             ),
         )
         plan = IdentityAssociationWorkPlan(items=items, attempt_volume=0)
-        associator = Mock(side_effect=[RuntimeError("broken"), None])
+        sessions_active = []
+        outcomes = iter([RuntimeError("broken"), None])
+
+        def run(**_kwargs):
+            sessions_active.append(
+                active_shadow_association_session() is not None
+            )
+            outcome = next(outcomes)
+            if outcome is not None:
+                raise outcome
+
+        associator = Mock(side_effect=run)
         coordination.configure_shadow_associator(associator)
 
         with patch.object(
@@ -132,6 +146,7 @@ class IdentityCoordinationCommandTests(unittest.TestCase):
             )
 
         self.assertEqual(associator.call_count, 2)
+        self.assertEqual([True, True], sessions_active)
         write_event.assert_called_once()
         self.assertEqual(write_event.call_args.kwargs["outcome"], "technical_failure")
 

@@ -395,6 +395,7 @@ from pastor_transcript_extractor.workflows.identity.association_preparation impo
     prepare_association_exemplars,
 )
 from pastor_transcript_extractor.workflows.identity.association_setup import (
+    active_shadow_association_session,
     initialize_shadow_association,
 )
 from pastor_transcript_extractor.workflows.identity.association_evaluation import (
@@ -4450,7 +4451,12 @@ def shadow_associate_speakers_service(
         policy_spec=policy_spec,
     )
 
-    corpus_inventory = load_association_corpus_inventory(database)
+    association_session = active_shadow_association_session()
+    corpus_inventory = (
+        association_session.inventory(database, load_association_corpus_inventory)
+        if association_session is not None
+        else load_association_corpus_inventory(database)
+    )
     videos_by_id = corpus_inventory.videos_by_id
     observations_by_id = corpus_inventory.observations_by_id
     current_observation_by_video_id = (
@@ -4701,16 +4707,19 @@ def shadow_associate_speakers_service(
     )
     worker_state = local()
 
+    def new_worker_backend():
+        return SherpaOnnxEmbeddingBackend(
+            model_path.expanduser().resolve(),
+            expected_sha256=model_sha256,
+            num_threads=1,
+        )
+
     def span_preparation_backend():
         if jobs == 1:
             return backend
         worker_backend = getattr(worker_state, "backend", None)
         if worker_backend is None:
-            worker_backend = SherpaOnnxEmbeddingBackend(
-                model_path.expanduser().resolve(),
-                expected_sha256=model_sha256,
-                num_threads=1,
-            )
+            worker_backend = new_worker_backend()
             worker_state.backend = worker_backend
         return worker_backend
 
@@ -4719,15 +4728,29 @@ def shadow_associate_speakers_service(
         media_artifact = item.eligibility.media_artifact
         if observation is None or media_artifact is None:
             raise RuntimeError("Span preparation input is incomplete.")
-        return transcript_grounded_spans(
-            item.video.id,
-            observation,
-            item.audio_path,
-            media_artifact.content_sha256,
-            acoustic_backend=(
-                None if plan_only else span_preparation_backend()
-            ),
+
+        def prepare(acoustic_backend):
+            return transcript_grounded_spans(
+                item.video.id,
+                observation,
+                item.audio_path,
+                media_artifact.content_sha256,
+                acoustic_backend=acoustic_backend,
+            )
+
+        if plan_only:
+            return prepare(None)
+        if jobs == 1 or association_session is None:
+            return prepare(span_preparation_backend())
+        # Within a dispatch session, worker models outlive this call's
+        # threads, so each video does not reload and re-hash the model.
+        worker_backend = association_session.acquire_worker_backend(
+            new_worker_backend
         )
+        try:
+            return prepare(worker_backend)
+        finally:
+            association_session.release_worker_backend(worker_backend)
 
     next_progress = 25
 

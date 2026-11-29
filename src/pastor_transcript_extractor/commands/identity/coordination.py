@@ -42,6 +42,9 @@ from pastor_transcript_extractor.speaker_shadow_association import (
     load_shadow_policy,
 )
 from pastor_transcript_extractor.storage import Database
+from pastor_transcript_extractor.workflows.identity.association_setup import (
+    shadow_association_session,
+)
 
 
 DEFAULT_SPEAKER_MODEL_SHA256 = (
@@ -228,55 +231,61 @@ def dispatch_associations_command(
     # Limit by explicit deterministic video IDs. This gives observation-level
     # failure isolation and makes restart semantics independent of scan order.
     succeeded = failed = 0
-    for item in selected:
-        try:
-            if _shadow_associator is None:
-                raise RuntimeError("Shadow association command was not configured.")
-            _shadow_associator(
-                youtube_video_id=item.youtube_video_id,
-                all_eligible=False,
-                unattempted_only=False,
-                neighborhood_profile_id=[],
-                include_profiled=False,
-                limit=None,
-                plan_only=False,
-                minimum_profile_members=3,
-                maximum_exemplars=3,
-                minimum_same_exemplars=2,
-                maximum_global_profiles=1,
-                jobs=jobs,
-                model_path=(
-                    evaluation_root_for(paths, base_dir)
-                    / "speaker-pairs/models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
-                ),
-                model_sha256=DEFAULT_SPEAKER_MODEL_SHA256,
-                policy_path=Path(
-                    "evaluation/speaker-pairs/policies/"
-                    "campplus-development-candidate-v1.json"
-                ),
-                evaluation_root=Path("evaluation/speaker-pairs"),
-                cache_dir=evaluation_root_for(paths, base_dir) / "speaker-pairs/cache",
-                output_root=association_root,
-                base_dir=base_dir,
-                text_prefilter_top=None,
-            )
-            succeeded += 1
-        except Exception as error:
-            failed += 1
-            write_identity_work_event(
-                association_root,
-                item,
-                operation="association_dispatch",
-                outcome="technical_failure",
-                detail=f"{type(error).__name__}: {error}",
-            )
-            console.print(
-                f"Association failed in isolation: {item.youtube_video_id} "
-                f"{type(error).__name__}: {error}"
-            )
+    # One session per dispatch: video-independent setup (model, reviews,
+    # policy, readiness, inventory, span index) is built once, while each
+    # video still runs its own isolated single-video association.
+    with shadow_association_session() as session:
+        for item in selected:
+            try:
+                if _shadow_associator is None:
+                    raise RuntimeError("Shadow association command was not configured.")
+                _shadow_associator(
+                    youtube_video_id=item.youtube_video_id,
+                    all_eligible=False,
+                    unattempted_only=False,
+                    neighborhood_profile_id=[],
+                    include_profiled=False,
+                    limit=None,
+                    plan_only=False,
+                    minimum_profile_members=3,
+                    maximum_exemplars=3,
+                    minimum_same_exemplars=2,
+                    maximum_global_profiles=1,
+                    jobs=jobs,
+                    model_path=(
+                        evaluation_root_for(paths, base_dir)
+                        / "speaker-pairs/models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+                    ),
+                    model_sha256=DEFAULT_SPEAKER_MODEL_SHA256,
+                    policy_path=Path(
+                        "evaluation/speaker-pairs/policies/"
+                        "campplus-development-candidate-v1.json"
+                    ),
+                    evaluation_root=Path("evaluation/speaker-pairs"),
+                    cache_dir=evaluation_root_for(paths, base_dir) / "speaker-pairs/cache",
+                    output_root=association_root,
+                    base_dir=base_dir,
+                    text_prefilter_top=None,
+                )
+                succeeded += 1
+            except Exception as error:
+                failed += 1
+                write_identity_work_event(
+                    association_root,
+                    item,
+                    operation="association_dispatch",
+                    outcome="technical_failure",
+                    detail=f"{type(error).__name__}: {error}",
+                )
+                console.print(
+                    f"Association failed in isolation: {item.youtube_video_id} "
+                    f"{type(error).__name__}: {error}"
+                )
     console.print(
         f"Association dispatch complete: selected={len(selected)} "
-        f"succeeded={succeeded} failed={failed}."
+        f"succeeded={succeeded} failed={failed} "
+        f"setup_builds={session.setup_builds} "
+        f"setup_reuses={session.setup_reuses}."
     )
 
 
