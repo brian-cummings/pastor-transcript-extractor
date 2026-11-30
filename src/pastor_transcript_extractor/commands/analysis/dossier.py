@@ -59,7 +59,7 @@ def dossier_export(base_dir: Path = typer.Option(..., '--base-dir', help='Applic
                                                  help="The church's concerns JSON whose latest dossier run to export."),
                    output: Path = typer.Option(..., '--output', file_okay=False,
                                                help='Folder to copy the dossiers into (created if missing).')):
-    """Free: copy the latest dossier run's DOSSIER.md files to a folder under descriptive names, in rank order."""
+    """Free: copy the latest dossier run's DOSSIER.md files to a folder under descriptive, unnumbered names."""
     from ...benchmark_explainer import runner as explainer
     from ...bound_claims.common import read_json
     from ...dossier import export

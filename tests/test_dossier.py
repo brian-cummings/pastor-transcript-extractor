@@ -175,7 +175,7 @@ class SelectionTests(unittest.TestCase):
 
 
 class ExportTests(unittest.TestCase):
-    def test_copies_the_indexed_dossiers_in_rank_order_under_descriptive_names(self):
+    def test_copies_the_indexed_dossiers_under_unnumbered_descriptive_names(self):
         from pastor_transcript_extractor.dossier import export
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'dossier'
@@ -191,8 +191,8 @@ class ExportTests(unittest.TestCase):
             written = export.export(root, dict(version='church-v1', church='Peachtree Hills: Newnan'),
                                     Path(tmp) / 'out')
             self.assertEqual([p.name for p in written],
-                             ['01 Jonathan Michael - Peachtree Hills- Newnan dossier.md',
-                              '02 Mark Waters - Peachtree Hills- Newnan dossier.md'])
+                             ['Jonathan Michael - Peachtree Hills- Newnan dossier.md',
+                              'Mark Waters - Peachtree Hills- Newnan dossier.md'])
             self.assertEqual(written[0].read_text(), '# Jonathan Michael (profile 65)\n')
 
 
