@@ -177,6 +177,27 @@ class AnalysisReadinessTests(unittest.TestCase):
         self.assertEqual(1, result.after.blocked_sermons)
         self.assertEqual(0, result.created_profile_runs)
 
+    def test_recording_without_sermon_window_does_not_block_profile(self) -> None:
+        no_sermon_path = Path(
+            self.database.get_latest_extraction_result_for_video(
+                self.videos[1].id
+            ).proposed_json_path
+        )
+        payload = json.loads(no_sermon_path.read_text(encoding="utf-8"))
+        payload["sermon_window"] = {"start_seconds": None, "end_seconds": None}
+        no_sermon_path.write_text(json.dumps(payload), encoding="utf-8")
+
+        result = run_deterministic_backfill(self.database)
+
+        self.assertEqual(2, result.created_sermon_runs)
+        self.assertEqual(1, len(result.failed_sermons))
+        self.assertEqual(1, result.created_profile_runs)
+        profile = result.after.profiles[0]
+        self.assertEqual(1, profile.no_sermon_window_sermons)
+        self.assertEqual("current", profile.aggregate_state)
+        again = run_deterministic_backfill(self.database)
+        self.assertEqual(0, again.created_profile_runs)
+
     def test_analyzer_version_change_invalidates_sermons_and_profile(self) -> None:
         run_deterministic_backfill(self.database)
 

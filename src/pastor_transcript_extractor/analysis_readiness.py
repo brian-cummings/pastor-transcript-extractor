@@ -25,6 +25,11 @@ from pastor_transcript_extractor.storage import Database
 ELIGIBLE_PROFILE_STATES = frozenset({"active", "provisional"})
 
 
+# The recording has no identified sermon (for example a baptism or a Bible study):
+# a content outcome, not a technical failure.
+NO_SERMON_WINDOW_REASONS = frozenset({"Extraction has no identified sermon window"})
+
+
 @dataclass(frozen=True, slots=True)
 class SermonReadiness:
     video_id: int
@@ -52,6 +57,9 @@ class ProfileReadiness:
     aggregate_run_id: int | None
     exploratory_eligible: bool
     approaching_decision_depth: bool
+    # Recordings with no sermon in them: the profile builder skips them, so
+    # they never hold the aggregate stale. Technical failures still do.
+    no_sermon_window_sermons: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,7 +224,11 @@ def build_readiness_report(
                 analyzer_version=profile_analyzer_version,
             )
             exact = database.get_speaker_profile_analysis_run_by_fingerprint(expected)
-            all_current = bool(eligible) and len(current_ids) == len(eligible)
+            analyzable = [
+                item for item in statuses
+                if item.blocking_reason not in NO_SERMON_WINDOW_REASONS
+            ]
+            all_current = bool(analyzable) and len(current_ids) == len(analyzable)
             if exact is not None and all_current:
                 aggregate_state = "current"
                 aggregate_run_id = exact.id
@@ -234,6 +246,9 @@ def build_readiness_report(
                 missing_sermons=sum(item.state == "missing" for item in statuses),
                 stale_sermons=sum(item.state == "stale" for item in statuses),
                 blocked_sermons=sum(item.blocking_reason is not None for item in statuses),
+                no_sermon_window_sermons=sum(
+                    item.blocking_reason in NO_SERMON_WINDOW_REASONS for item in statuses
+                ),
                 aggregate_state=aggregate_state,
                 aggregate_run_id=aggregate_run_id,
                 exploratory_eligible=len(eligible) >= 3,
@@ -270,7 +285,8 @@ def refresh_profile_analyses(
     for profile in report.profiles:
         if (
             profile.eligible_sermons < minimum_sermons
-            or profile.current_sermons != profile.eligible_sermons
+            or profile.current_sermons
+            != profile.eligible_sermons - profile.no_sermon_window_sermons
             or profile.aggregate_state == "current"
         ):
             continue

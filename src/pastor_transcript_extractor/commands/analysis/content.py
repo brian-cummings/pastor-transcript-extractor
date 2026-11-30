@@ -643,7 +643,7 @@ def analysis_backfill(
     refresh_ready = [
         item.profile_id for item in report.profiles
         if item.profile_id in refresh_needed
-        and item.current_sermons == item.eligible_sermons
+        and item.current_sermons == item.eligible_sermons - item.no_sermon_window_sermons
     ]
     console.print(
         f"Plan: eligible={report.eligible_sermons}, current={report.current_sermons}, "
