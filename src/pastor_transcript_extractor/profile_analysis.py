@@ -127,10 +127,19 @@ def machine_assigned_observation_ids(database: Database, profile_id: int) -> lis
             ) latest ON latest.event_id = event.id
             """
         ).fetchall()
+    # Resolve each distinct profile once: every resolution opens connections,
+    # and the event tables repeat the same few hundred profile ids thousands of times.
+    resolved: dict[int, int] = {}
+
+    def resolve(raw_profile_id: int) -> int:
+        if raw_profile_id not in resolved:
+            resolved[raw_profile_id] = database.resolve_speaker_profile_id(raw_profile_id)
+        return resolved[raw_profile_id]
+
     attached_elsewhere: set[int] = set()
     detached_here: set[int] = set()
     for row in reviewed:
-        owner = database.resolve_speaker_profile_id(int(row["profile_id"]))
+        owner = resolve(int(row["profile_id"]))
         if row["action"] == "attach" and owner != profile_id:
             attached_elsewhere.add(int(row["observation_id"]))
         elif row["action"] == "detach" and owner == profile_id:
@@ -140,7 +149,7 @@ def machine_assigned_observation_ids(database: Database, profile_id: int) -> lis
         observation_id = int(row["observation_id"])
         if row["action"] not in MACHINE_ASSIGNMENT_ANALYSIS_ACTIONS:
             continue
-        if database.resolve_speaker_profile_id(int(row["profile_id"])) != profile_id:
+        if resolve(int(row["profile_id"])) != profile_id:
             continue
         if observation_id in attached_elsewhere or observation_id in detached_here:
             continue
