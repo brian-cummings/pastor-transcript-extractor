@@ -178,6 +178,73 @@ class IdentityAutomationTests(unittest.TestCase):
         self.assertNotIn(stale.id, states)
         self.assertEqual("dispatch_ready", states[replacement.id])
 
+    def test_current_span_selection_rejection_is_durable_not_dispatch_ready(self):
+        from pastor_transcript_extractor.speaker_profile_discovery import (
+            TRANSCRIPT_GROUNDED_SPAN_SELECTION_VERSION,
+        )
+        from pastor_transcript_extractor.speaker_shadow_association import (
+            write_shadow_association_admission,
+        )
+
+        rejected = self._observation("no-speech-spans")
+        old_version = self._observation("old-span-version")
+        media_missing = self._observation("media-missing")
+        cases = (
+            (rejected, "transcript_span_selection",
+             "speech_grounded_spans_unavailable",
+             TRANSCRIPT_GROUNDED_SPAN_SELECTION_VERSION),
+            (old_version, "transcript_span_selection",
+             "speech_grounded_spans_unavailable", "older_span_selection"),
+            (media_missing, "activity_span_selection",
+             "archived_media_unavailable",
+             TRANSCRIPT_GROUNDED_SPAN_SELECTION_VERSION),
+        )
+        for observation, stage, reason, version in cases:
+            write_shadow_association_admission(
+                self.association_root,
+                observation=observation,
+                youtube_video_id=f"video-{observation.id}",
+                stage=stage,
+                reason_code=reason,
+                evidence={"span_selection_version": version},
+            )
+        profile = create_anonymous_profile(
+            self.database, reviewer="reviewer", reason="test",
+            review_event_key="profile",
+        )
+        for index in range(3):
+            attach_reviewed_observation(
+                self.database,
+                profile_id=profile.id,
+                observation_id=self._observation(f"member-{index}").id,
+                reviewer="reviewer",
+                reason="test",
+                review_event_key=f"membership-{index}",
+            )
+
+        with patch(
+            "pastor_transcript_extractor.identity_automation."
+            "assess_automatic_speaker_observation",
+            side_effect=self._eligible,
+        ):
+            plan = build_identity_association_work_plan(
+                self.database, self.association_root
+            )
+
+        items = {item.observation_id: item for item in plan.items}
+        self.assertEqual("admission_blocked", items[rejected.id].state)
+        self.assertEqual(
+            "speech_grounded_spans_unavailable", items[rejected.id].reason_code
+        )
+        self.assertFalse(items[rejected.id].retryable)
+        # A new span-selection version or a transient media gap stays retryable.
+        self.assertEqual("dispatch_ready", items[old_version.id].state)
+        self.assertEqual("dispatch_ready", items[media_missing.id].state)
+        selected = {item.observation_id for item in plan.select(
+            "dispatch_ready", "technical_failure", limit=10
+        )}
+        self.assertNotIn(rejected.id, selected)
+
     def test_dispatch_is_blocked_when_no_profile_has_independent_seed(self):
         candidate = self._observation("candidate-without-profile-seed")
 

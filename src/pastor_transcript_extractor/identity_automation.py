@@ -15,6 +15,9 @@ from pastor_transcript_extractor.pipeline_diagnostics import (
 from pastor_transcript_extractor.speaker_pair_eligibility import (
     assess_automatic_speaker_observation,
 )
+from pastor_transcript_extractor.speaker_profile_discovery import (
+    TRANSCRIPT_GROUNDED_SPAN_SELECTION_VERSION,
+)
 from pastor_transcript_extractor.storage import Database
 
 
@@ -32,6 +35,15 @@ TECHNICAL_PREREQUISITE_REASONS = frozenset(
         "observation_unavailable",
         "observation_not_current_extraction",
         "observation_window_mismatch",
+    }
+)
+# Span-selection rejections that are fully determined by the current
+# observation and span-selection version. Re-running dispatch on the same
+# inputs reproduces them, so they are durable until either input changes.
+SPAN_SELECTION_DURABLE_REJECTIONS = frozenset(
+    {
+        ("transcript_span_selection", "speech_grounded_spans_unavailable"),
+        ("activity_span_selection", "too_few_activity_qualified_spans"),
     }
 )
 POLICY_TERMINAL_REASONS = frozenset(
@@ -613,6 +625,23 @@ def classify_association_blocker(stage: str, reason_code: str) -> tuple[str, str
     return "admission_blocked", "repair_or_review_admission", False
 
 
+def _is_durable_span_selection_rejection(
+    admission: Mapping[str, Any] | None, observation_fingerprint: str
+) -> bool:
+    """True when a saved span-selection rejection still describes current inputs."""
+    if not admission:
+        return False
+    evidence = admission.get("evidence")
+    evidence = evidence if isinstance(evidence, Mapping) else {}
+    return (
+        admission.get("observation_fingerprint") == observation_fingerprint
+        and (admission.get("stage"), admission.get("reason_code"))
+        in SPAN_SELECTION_DURABLE_REJECTIONS
+        and evidence.get("span_selection_version")
+        == TRANSCRIPT_GROUNDED_SPAN_SELECTION_VERSION
+    )
+
+
 def build_identity_association_work_plan(
     database: Database,
     association_root: Path,
@@ -693,6 +722,13 @@ def build_identity_association_work_plan(
         ):
             stage = "technical_failure"
             reason = str(admission.get("reason_code") or "technical_failure")
+            state, operation, retryable = classify_association_blocker(stage, reason)
+        elif _is_durable_span_selection_rejection(
+            admissions.get(observation.id), observation.input_fingerprint
+        ):
+            admission = admissions[observation.id]
+            stage = str(admission["stage"])
+            reason = str(admission["reason_code"])
             state, operation, retryable = classify_association_blocker(stage, reason)
         elif eligibility.eligible and eligibility.observation is not None:
             if association_profile_candidate_available:
