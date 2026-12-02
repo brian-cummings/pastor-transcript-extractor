@@ -9,6 +9,7 @@ import re
 import shutil
 from pathlib import Path
 
+from ..benchmark_explainer.data import display_pastor_name
 from ..bound_claims.common import ensure_outside_repository, read_json
 
 LINK = re.compile(r'\]\((profile-\d+)/DOSSIER\.md\)')
@@ -19,7 +20,7 @@ def _safe(text: str) -> str:
 
 
 def file_name(name: str, church: str) -> str:
-    person = re.sub(r'\s*\(profile \d+\)$', '', name)
+    person = re.sub(r'\s*\(profile \d+\)$', '', display_pastor_name(name))
     return _safe(f'{person} - {church} dossier.md')   # no number: order and rank shift run to run, the name doesn't
 
 

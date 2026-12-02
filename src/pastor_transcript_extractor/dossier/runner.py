@@ -470,6 +470,7 @@ def rerender(base_dir: Path, concerns_path: Path, *, echo=print) -> list[Path]:
     written = []
     for profile in LINK.findall(index_path.read_text(encoding='utf-8')):
         d = read_json(folder / profile / 'dossier.json')
+        d['name'] = data.display_pastor_name(d['name'])
         row = fit['pastors'].get(d['pastor'])
         if row is None or row.get('rank') != d['fit'].get('rank') or abs(row['want_fit'] - d['fit']['want_fit']) > 1e-9:
             echo(f"Skipped {d['name']}: the saved fit differs from today's reading; rerun `pte analysis dossier`.")

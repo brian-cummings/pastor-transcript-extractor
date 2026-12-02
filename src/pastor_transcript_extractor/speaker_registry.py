@@ -97,6 +97,29 @@ def normalize_person_name(value: str) -> str:
     return " ".join(tokens)
 
 
+_KEEP_UPPER_NAME_WORDS = frozenset({"II", "III", "IV", "VI", "VII", "VIII", "IX", "MD", "PHD", "DMIN", "DD"})
+
+
+def _proper_case_part(part: str) -> str:
+    if len(part) > 2 and part.startswith("mc"):
+        return "Mc" + part[2].upper() + part[3:]
+    return part[:1].upper() + part[1:]
+
+
+def proper_case_person_name(value: str) -> str:
+    """Display form of a person name: a word written in all capitals or all lower case
+    ("DANNY WELLS", "danny") becomes proper case; mixed-case words ("McDonald", "DeWitt") and
+    roman-numeral suffixes are kept as written."""
+
+    def word(match: re.Match[str]) -> str:
+        text = match.group(0)
+        if text.upper().strip(".,()") in _KEEP_UPPER_NAME_WORDS or not (text.isupper() or text.islower()):
+            return text
+        return re.sub(r"[^\W\d_]+", lambda m: _proper_case_part(m.group(0).lower()), text)
+
+    return re.sub(r"\S+", word, value)
+
+
 def _valid_sermon_window(payload: dict[str, Any]) -> tuple[float, float] | None:
     window = payload.get("sermon_window")
     if not isinstance(window, dict):

@@ -8,7 +8,7 @@ from typing import Any, Callable, Mapping
 from pastor_transcript_extractor.reviewed_speaker_evidence import (
     ReviewedSpeakerEvidence,
 )
-from pastor_transcript_extractor.speaker_registry import normalize_person_name
+from pastor_transcript_extractor.speaker_registry import normalize_person_name, proper_case_person_name
 from pastor_transcript_extractor.speaker_shadow_association import (
     assess_profile_association_readiness,
 )
@@ -796,9 +796,13 @@ def build_profile_pipeline_status(
                 ),
                 recording_count=len(video_ids),
                 source_count=len(source_ids),
-                names=names,
-                preferred_name=registry_profile.display_label,
-                proposed_names=tuple(sorted({name for member_id in member_ids for name in proposed_names_by_observation.get(member_id, ())})),
+                names=tuple(proper_case_person_name(name) for name in names),
+                preferred_name=(
+                    proper_case_person_name(registry_profile.display_label)
+                    if registry_profile.display_label
+                    else registry_profile.display_label
+                ),
+                proposed_names=tuple(sorted({proper_case_person_name(name) for member_id in member_ids for name in proposed_names_by_observation.get(member_id, ())})),
                 configured_identities=configured,
                 attributed_frontier_count=frontier_count,
                 state=state,

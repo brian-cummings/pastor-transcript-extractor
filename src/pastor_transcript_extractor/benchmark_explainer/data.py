@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
+import re
 import sqlite3
 
 from ..pastor_fit import corpus
 from ..sermon_analysis import _load_sermon_source
+from ..speaker_registry import proper_case_person_name
 from . import BENCHMARK_PASTORS
 
 BENCHMARK_SQL = """
@@ -119,9 +121,18 @@ def pastor_names(database: Path, pastors: list[str]) -> dict[str, str]:
     for pastor in pastors:
         number = int(pastor[1:])
         names[pastor] = (BENCHMARK_PASTORS[number] if pastor.startswith('b')
-                         else (rows.get(number) or (f'{claimed[number]} (profile {number})' if number in claimed
-                                                    else f'profile {number}')))
+                         else (proper_case_person_name(rows[number]) if rows.get(number)
+                               else (f'{proper_case_person_name(claimed[number])} (profile {number})' if number in claimed
+                                     else f'profile {number}')))
     return names
+
+
+def display_pastor_name(name: str) -> str:
+    """Proper-case a saved pastor_names() value, keeping any trailing "(profile N)" marker as written."""
+    if re.fullmatch(r'profile \d+', name):
+        return name
+    person, marker = re.match(r'(.*?)(\s*\(profile \d+\))?$', name, re.DOTALL).groups()
+    return proper_case_person_name(person) + (marker or '')
 
 
 def as_dicts(sermons: list[Sermon]) -> list[dict]:
