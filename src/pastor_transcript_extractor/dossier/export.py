@@ -40,6 +40,9 @@ def export(dossier_root: Path, concerns: dict, output: Path) -> list[Path]:
         if record.get('concerns') != concerns['version']:
             raise ValueError(f"{profile} was written for {record.get('concerns')}, not {concerns['version']}")
         target = output / file_name(record['name'], concerns['church'])
+        for old in output.iterdir():   # a case-insensitive disk would keep an old "DANNY WELLS ..." spelling
+            if old.name != target.name and old.name.lower() == target.name.lower():
+                old.unlink()
         shutil.copyfile(folder / profile / 'DOSSIER.md', target)
         written.append(target)
     return written

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from pastor_transcript_extractor.benchmark_explainer import data
-from pastor_transcript_extractor.dossier.export import file_name
+from pastor_transcript_extractor.dossier.export import export, file_name
 from pastor_transcript_extractor.speaker_registry import proper_case_person_name
 
 
@@ -46,6 +46,20 @@ class ProperCaseNameTests(unittest.TestCase):
             connection.close()
             names = data.pastor_names(database, ['p1', 'p2', 'p3'])
         self.assertEqual(names, {'p1': 'Jane Doe', 'p2': 'Danny Wells (profile 2)', 'p3': 'profile 3'})
+
+    def test_export_replaces_a_differently_cased_old_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, output = Path(tmp) / 'dossier', Path(tmp) / 'out'
+            (root / 'v1' / 'profile-120').mkdir(parents=True)
+            (root / 'v1' / 'INDEX.md').write_text('[DOSSIER.md](profile-120/DOSSIER.md)', encoding='utf-8')
+            (root / 'v1' / 'profile-120' / 'dossier.json').write_text(
+                '{"name": "DANNY WELLS (profile 120)", "concerns": "v1"}', encoding='utf-8')
+            (root / 'v1' / 'profile-120' / 'DOSSIER.md').write_text('new', encoding='utf-8')
+            output.mkdir()
+            (output / 'DANNY WELLS - Church dossier.md').write_text('old', encoding='utf-8')
+            written = export(root, {'version': 'v1', 'church': 'Church'}, output)
+            self.assertEqual([p.name for p in output.iterdir()], ['Danny Wells - Church dossier.md'])
+            self.assertEqual(written[0].read_text(encoding='utf-8'), 'new')
 
 
 if __name__ == '__main__':
